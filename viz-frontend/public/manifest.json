@@ -3,23 +3,23 @@
   "name": "VizJam Music Visualizer",
   "icons": [
     {
-      "src": "vizjam-icon.svg?v=1",
+      "src": "vizjam-icon.svg?v=2",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "favicon.ico?v=1",
+      "src": "favicon.ico?v=2",
       "sizes": "64x64 32x32 24x24 16x16",
       "type": "image/x-icon"
     },
     {
-      "src": "logo192.png?v=1",
+      "src": "logo192.png?v=2",
       "type": "image/png",
       "sizes": "192x192"
     },
     {
-      "src": "logo512.png?v=1",
+      "src": "logo512.png?v=2",
       "type": "image/png",
       "sizes": "512x512"
     }
