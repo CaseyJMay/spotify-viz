@@ -40,7 +40,18 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
           fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
-        <h1 style={{ fontSize: "26px", marginBottom: "12px" }}>
+        <img
+          src="/vizjam-icon.svg?v=1"
+          alt=""
+          width={82}
+          height={82}
+          style={{
+            display: "block",
+            margin: "0 auto 16px",
+            borderRadius: "18px",
+          }}
+        />
+        <h1 style={{ fontSize: "26px", margin: "0 0 12px" }}>
           VizJam
         </h1>
 
