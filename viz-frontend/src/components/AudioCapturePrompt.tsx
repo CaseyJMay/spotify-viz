@@ -41,7 +41,7 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
         }}
       >
         <img
-          src="/vizjam-icon.svg?v=2"
+          src="/vizjam-waveform.svg"
           alt=""
           width={82}
           height={82}
