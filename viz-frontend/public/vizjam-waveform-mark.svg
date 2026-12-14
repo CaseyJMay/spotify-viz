@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" role="img" aria-labelledby="title description">
+  <title id="title">VizJam</title>
+  <desc id="description">A colorful V-shaped audio waveform inside a circular record.</desc>
+  <defs>
+    <linearGradient id="waveform-mark" x1="48" y1="54" x2="144" y2="138" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#20d7e8"/><stop offset="0.52" stop-color="#7763ff"/><stop offset="1" stop-color="#ff625f"/>
+    </linearGradient>
+    <filter id="soft-glow" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="3.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <circle cx="96" cy="96" r="72" fill="#070a0e" fill-opacity=".5" stroke="#f7f9fc" stroke-width="4.5"/>
+  <g fill="none" stroke="url(#waveform-mark)" stroke-width="8" stroke-linecap="round" filter="url(#soft-glow)">
+    <path d="M48 59v30"/><path d="M60 66v33"/><path d="M72 74v36"/><path d="M84 81v39"/><path d="M96 89v43"/><path d="M108 81v39"/><path d="M120 74v36"/><path d="M132 66v33"/><path d="M144 59v30"/>
+  </g>
+</svg>

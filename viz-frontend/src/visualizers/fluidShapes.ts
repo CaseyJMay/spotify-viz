@@ -1,4 +1,5 @@
 import { Visualizer, VisualizerParams } from "./types";
+import { drawAlbumDisc } from "./visualizerUtils";
 import {
   ALBUM_RADIUS,
   MAX_BAR_LENGTH,
@@ -152,6 +153,8 @@ export const fluidShapesVisualizer: Visualizer = {
         ALBUM_RADIUS * 2
       );
       ctx.restore();
+    } else {
+      drawAlbumDisc(params);
     }
   },
 };

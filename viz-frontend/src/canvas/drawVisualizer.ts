@@ -1,19 +1,18 @@
-import { Bands, Song, Config, Ripple, PianoParticle } from "../types";
+import { Bands, Song, Config, Ripple } from "../types";
 import {
   FOOTER_HEIGHT,
   ART_SIZE,
   ART_X,
-  ART_OFFSET_Y,
   PROGRESS_BAR_HEIGHT,
   PROGRESS_BAR_OFFSET_Y,
   ALBUM_RADIUS,
   RIPPLE_LIFETIME,
   RIPPLE_OPACITY,
   RIPPLE_LINE_WIDTH,
-  PIANO_PARTICLE_LIFETIME,
 } from "../constants";
-import { drawRoundedRect, drawEllipsedText } from "../utils";
+import { drawRoundedRect, drawEllipsedText, setFittedCanvasFont } from "../utils";
 import { getVisualizer, DEFAULT_VISUALIZER } from "../visualizers";
+import { getBackground, DEFAULT_BACKGROUND } from "../backgrounds";
 
 interface DrawVisualizerParams {
   ctx: CanvasRenderingContext2D;
@@ -27,7 +26,6 @@ interface DrawVisualizerParams {
   albumImage: HTMLImageElement | null;
   ripples: Ripple[];
   lastRippleTrigger: number;
-  pianoParticles: PianoParticle[];
   menuVisible: boolean;
   showSongInfo: boolean;
 }
@@ -44,43 +42,42 @@ export function drawVisualizer({
   albumImage,
   ripples,
   lastRippleTrigger,
-  pianoParticles,
   menuVisible,
   showSongInfo,
 }: DrawVisualizerParams): void {
+  // Canvas state survives clearRect and animation frames. Reset it so an
+  // effect cannot leak shadows, filters, alpha, or blending into the next frame.
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.filter = "none";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.setLineDash([]);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   const centerX = canvas.width / 2;
   const centerY = canvas.height / 2;
 
-  // Always paint an opaque background. During a song change, keep the previous
-  // album gradient underneath and crossfade the new one over it.
-  const fillBackground = (colors: string[], opacity: number) => {
-    const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    const usableColors = colors.length >= 2 ? colors : ["#000", "#000"];
-    usableColors.forEach((color, index) => {
-      gradient.addColorStop(index / (usableColors.length - 1), color);
-    });
-    ctx.save();
-    ctx.globalAlpha = opacity;
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.restore();
-  };
-
-  const backgroundProgress = Math.max(0, Math.min(transitionProgress, 1));
-  if (backgroundProgress >= 1) {
-    fillBackground(gradientColors, 1);
-  } else {
-    fillBackground(previousGradientColors, 1);
-    if (backgroundProgress > 0) {
-      fillBackground(gradientColors, backgroundProgress);
-    }
-  }
+  const backgroundId = config.background || DEFAULT_BACKGROUND;
+  ctx.save();
+  getBackground(backgroundId).draw({
+    ctx,
+    canvas,
+    bands,
+    song,
+    gradientColors,
+    previousGradientColors,
+    transitionProgress,
+    albumImage,
+  });
+  ctx.restore();
 
   // Draw selected visualizer
   const visualizerId = config.visualizer || DEFAULT_VISUALIZER;
   const visualizer = getVisualizer(visualizerId);
+  ctx.save();
   visualizer.draw({
     ctx,
     canvas,
@@ -92,11 +89,12 @@ export function drawVisualizer({
     albumImage,
     ripples,
     lastRippleTrigger,
-    pianoParticles,
     menuVisible,
   });
+  ctx.restore();
 
   // Draw ripples with controlled distortion
+  ctx.save();
   const nowTime = performance.now();
   const maxRippleRadius = Math.sqrt(centerX * centerX + centerY * centerY);
   ripples
@@ -164,29 +162,7 @@ export function drawVisualizer({
       ctx.closePath();
       ctx.stroke();
     });
-
-  // Draw piano particles
-  if (config.pianoParticles && pianoParticles.length > 0) {
-    pianoParticles.forEach((particle) => {
-      const elapsed = nowTime - particle.startTime;
-      if (elapsed > PIANO_PARTICLE_LIFETIME) return;
-
-      const t = elapsed / PIANO_PARTICLE_LIFETIME;
-      const currentY = particle.y - particle.velocity * elapsed;
-      const currentOpacity = particle.opacity * (1 - t);
-      const currentSize = particle.size * (1 - t * 0.3); // Slight size fade
-
-      // Soft, warm white/cream color for piano
-      ctx.fillStyle = `rgba(255, 250, 240, ${currentOpacity})`;
-      ctx.shadowBlur = 8;
-      ctx.shadowColor = `rgba(255, 250, 240, ${currentOpacity * 0.5})`;
-      
-      ctx.beginPath();
-      ctx.arc(particle.x, currentY, currentSize, 0, Math.PI * 2);
-      ctx.fill();
-    });
-    ctx.shadowBlur = 0;
-  }
+  ctx.restore();
 
   // Draw footer (track card) only when Spotify metadata is connected.
   if (menuVisible && showSongInfo) {
@@ -194,82 +170,57 @@ export function drawVisualizer({
   }
 }
 
-function drawFooter(
-  ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
-  song: Song,
-  albumImage: HTMLImageElement | null
-): void {
+function drawFooter(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, song: Song, albumImage: HTMLImageElement | null): void {
   const footerY = canvas.height - FOOTER_HEIGHT;
-
-  // No background gradient - clean, minimal look
-
+  const artSize = Math.max(64, Math.min(ART_SIZE, canvas.width * 0.11, FOOTER_HEIGHT - 48));
+  const artX = Math.max(18, Math.min(ART_X, canvas.width * 0.035));
+  const progressBarY = footerY + FOOTER_HEIGHT - PROGRESS_BAR_OFFSET_Y;
+  const artY = progressBarY - artSize + 5;
   ctx.save();
 
-  // Progress bar position - at bottom of footer
-  const progressBarY = footerY + FOOTER_HEIGHT - PROGRESS_BAR_OFFSET_Y;
-  
-  // Album art - bottom edge aligned with progress bar center, moved down 5px
-  const artY = progressBarY - ART_SIZE + 5; // Bottom of art aligns with progress bar, moved down 5px
+  ctx.save();
+  ctx.beginPath();
+  const radius = Math.max(5, artSize * 0.055);
+  ctx.roundRect(artX, artY, artSize, artSize, radius);
+  ctx.clip();
   if (albumImage) {
-    ctx.save();
-    ctx.beginPath();
-    const radius = 6;
-    ctx.moveTo(ART_X + radius, artY);
-    ctx.lineTo(ART_X + ART_SIZE - radius, artY);
-    ctx.quadraticCurveTo(ART_X + ART_SIZE, artY, ART_X + ART_SIZE, artY + radius);
-    ctx.lineTo(ART_X + ART_SIZE, artY + ART_SIZE - radius);
-    ctx.quadraticCurveTo(ART_X + ART_SIZE, artY + ART_SIZE, ART_X + ART_SIZE - radius, artY + ART_SIZE);
-    ctx.lineTo(ART_X + radius, artY + ART_SIZE);
-    ctx.quadraticCurveTo(ART_X, artY + ART_SIZE, ART_X, artY + ART_SIZE - radius);
-    ctx.lineTo(ART_X, artY + radius);
-    ctx.quadraticCurveTo(ART_X, artY, ART_X + radius, artY);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(albumImage, ART_X, artY, ART_SIZE, ART_SIZE);
-    ctx.restore();
+    ctx.drawImage(albumImage, artX, artY, artSize, artSize);
+  } else {
+    const placeholder = ctx.createLinearGradient(artX, artY, artX + artSize, artY + artSize);
+    placeholder.addColorStop(0, "rgba(255,255,255,.12)");
+    placeholder.addColorStop(1, "rgba(255,255,255,.035)");
+    ctx.fillStyle = placeholder;
+    ctx.fillRect(artX, artY, artSize, artSize);
   }
+  ctx.restore();
 
-  // Song info - positioned above progress bar, aligned with album art
-  const textX = ART_X + ART_SIZE + 20;
-  const maxTextWidth = canvas.width - textX - 200;
-  
-  // Position text above progress bar
-  const textBaseY = progressBarY - 14; // 14px above progress bar
-  
+  const textX = artX + artSize + Math.max(14, artSize * 0.17);
+  const maxTextWidth = Math.max(0, canvas.width - textX - Math.max(24, canvas.width * 0.035));
+  const textBaseY = progressBarY - 14;
+  const title = song.title.trim();
+  const artists = song.artists.trim();
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  
-  // Title - larger, positioned above artist
-  ctx.font = "700 21px 'Segoe UI', -apple-system, sans-serif";
-  ctx.fillStyle = "#ffffff";
-  const titleY = textBaseY - 26; // More spacing between title and artist
-  drawEllipsedText(ctx, song.title, textX, titleY, maxTextWidth);
 
-  // Artist - larger, positioned between title and progress bar
-  ctx.font = "400 17px 'Segoe UI', -apple-system, sans-serif";
-  ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
-  const artistY = textBaseY - 2; // Just above progress bar
-  drawEllipsedText(ctx, song.artists, textX, artistY, maxTextWidth);
-
-  // Progress bar - aligned with text start
-  const progressBarX = textX;
-  const progressBarWidth = canvas.width - progressBarX - 32;
-  const elapsedWidth = progressBarWidth * song.progress;
-
-  // Screen-derived metadata deliberately has no progress estimate. A negative
-  // value suppresses the bar instead of showing a misleading empty track.
-  if (song.progress >= 0) {
-    const trackHeight = 2;
-    const trackY = progressBarY + (PROGRESS_BAR_HEIGHT - trackHeight) / 2;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
-    drawRoundedRect(ctx, progressBarX, trackY, progressBarWidth, trackHeight, 1);
-
+  if (title && maxTextWidth >= 48) {
+    setFittedCanvasFont(ctx, title, 700, Math.max(17, Math.min(23, canvas.width / 70)), 15, maxTextWidth);
+    ctx.fillStyle = "#ffffff";
+    drawEllipsedText(ctx, title, textX, textBaseY - 27, maxTextWidth);
+  }
+  if (artists && maxTextWidth >= 48) {
+    setFittedCanvasFont(ctx, artists, 400, Math.max(14, Math.min(18, canvas.width / 88)), 13, maxTextWidth);
+    ctx.fillStyle = "rgba(255,255,255,.7)";
+    drawEllipsedText(ctx, artists, textX, textBaseY - 2, maxTextWidth);
+  }
+  if (song.progress >= 0 && maxTextWidth > 0) {
+    const elapsedWidth = maxTextWidth * Math.max(0, Math.min(1, song.progress));
+    const trackY = progressBarY + (PROGRESS_BAR_HEIGHT - 2) / 2;
+    ctx.fillStyle = "rgba(255,255,255,.3)";
+    drawRoundedRect(ctx, textX, trackY, maxTextWidth, 2, 1);
     if (elapsedWidth > 0) {
-      ctx.fillStyle = "#ffffff";
-      drawRoundedRect(ctx, progressBarX, progressBarY, elapsedWidth, PROGRESS_BAR_HEIGHT, 1.5);
+      ctx.fillStyle = "#fff";
+      drawRoundedRect(ctx, textX, progressBarY, elapsedWidth, PROGRESS_BAR_HEIGHT, 1.5);
     }
   }
-
   ctx.restore();
 }

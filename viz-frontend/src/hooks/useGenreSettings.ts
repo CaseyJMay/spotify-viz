@@ -63,14 +63,12 @@ export function useGenreSettings({
       const newConfig: Partial<Config> = {
         ripples: userOverridesRef.current.ripples ?? genreSettings.ripples,
         bassThump: userOverridesRef.current.bassThump ?? genreSettings.bassThump,
-        pianoParticles: userOverridesRef.current.pianoParticles ?? genreSettings.pianoParticles,
       };
 
       // Only update if different from current config
       if (
         newConfig.ripples !== currentConfig.ripples ||
-        newConfig.bassThump !== currentConfig.bassThump ||
-        newConfig.pianoParticles !== currentConfig.pianoParticles
+        newConfig.bassThump !== currentConfig.bassThump
       ) {
         onConfigChange(newConfig);
       }
@@ -79,13 +77,11 @@ export function useGenreSettings({
       const newConfig: Partial<Config> = {
         ripples: userOverridesRef.current.ripples ?? DEFAULT_SETTINGS.ripples,
         bassThump: userOverridesRef.current.bassThump ?? DEFAULT_SETTINGS.bassThump,
-        pianoParticles: userOverridesRef.current.pianoParticles ?? DEFAULT_SETTINGS.pianoParticles,
       };
 
       if (
         newConfig.ripples !== currentConfig.ripples ||
-        newConfig.bassThump !== currentConfig.bassThump ||
-        newConfig.pianoParticles !== currentConfig.pianoParticles
+        newConfig.bassThump !== currentConfig.bassThump
       ) {
         onConfigChange(newConfig);
       }

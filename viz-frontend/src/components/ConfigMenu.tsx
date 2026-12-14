@@ -1,6 +1,8 @@
 import React from "react";
 import { Config } from "../types";
-import { VISUALIZERS } from "../visualizers";
+import { DEFAULT_VISUALIZER, VISUALIZERS } from "../visualizers";
+import { BACKGROUNDS, DEFAULT_BACKGROUND } from "../backgrounds";
+import { copyDiagnosticReport, downloadDiagnosticCaptures } from "../diagnostics";
 
 interface ConfigMenuProps {
   visible: boolean;
@@ -17,6 +19,25 @@ export const ConfigMenu: React.FC<ConfigMenuProps> = ({
   onToggleExpanded,
   onConfigChange,
 }) => {
+  const [diagnosticsStatus, setDiagnosticsStatus] = React.useState("Copy diagnostics");
+  const [captureStatus, setCaptureStatus] = React.useState("Download OCR captures");
+
+  const handleCopyDiagnostics = async () => {
+    try {
+      await copyDiagnosticReport();
+      setDiagnosticsStatus("Copied");
+    } catch {
+      setDiagnosticsStatus("Copy failed");
+    }
+    window.setTimeout(() => setDiagnosticsStatus("Copy diagnostics"), 1800);
+  };
+
+  const handleDownloadCaptures = () => {
+    const count = downloadDiagnosticCaptures();
+    setCaptureStatus(count > 0 ? `Downloaded ${count} captures` : "No captures yet");
+    window.setTimeout(() => setCaptureStatus("Download OCR captures"), 1800);
+  };
+
   return (
     <div
       style={{
@@ -99,20 +120,13 @@ export const ConfigMenu: React.FC<ConfigMenuProps> = ({
               letterSpacing: "0.5px",
               marginBottom: "12px"
             }}>
-              Effects
+              Accents
             </div>
             <ToggleSwitch
               label="Ripples"
               checked={config.ripples}
               onChange={(checked) => onConfigChange({ ripples: checked })}
             />
-            <div style={{ marginTop: "12px" }}>
-              <ToggleSwitch
-                label="Particles"
-                checked={config.pianoParticles}
-                onChange={(checked) => onConfigChange({ pianoParticles: checked })}
-              />
-            </div>
           </div>
 
           <div style={{ 
@@ -131,7 +145,7 @@ export const ConfigMenu: React.FC<ConfigMenuProps> = ({
               Visualizer
             </div>
             <select
-              value={config.visualizer || "radialBars"}
+              value={VISUALIZERS[config.visualizer] ? config.visualizer : DEFAULT_VISUALIZER}
               onChange={(e) => onConfigChange({ visualizer: e.target.value })}
               style={{
                 width: "100%",
@@ -168,6 +182,77 @@ export const ConfigMenu: React.FC<ConfigMenuProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div style={{ marginTop: "20px", paddingTop: "20px", borderTop: "1px solid rgba(255, 255, 255, 0.1)" }}>
+            <div style={{
+              fontSize: "11px",
+              fontWeight: 600,
+              color: "rgba(255, 255, 255, 0.5)",
+              textTransform: "uppercase",
+              letterSpacing: "0.5px",
+              marginBottom: "12px"
+            }}>
+              Background
+            </div>
+            <select
+              value={config.background || DEFAULT_BACKGROUND}
+              onChange={(e) => onConfigChange({ background: e.target.value })}
+              title={BACKGROUNDS[config.background || DEFAULT_BACKGROUND]?.description}
+              style={{
+                width: "100%",
+                padding: "10px 12px",
+                background: "rgba(255, 255, 255, 0.1)",
+                border: "1px solid rgba(255, 255, 255, 0.2)",
+                borderRadius: "8px",
+                color: "#fff",
+                fontSize: "14px",
+                cursor: "pointer",
+                outline: "none",
+              }}
+            >
+              {Object.entries(BACKGROUNDS).map(([id, background]) => (
+                <option key={id} value={id} style={{ background: "#1a1a1a", color: "#fff" }}>
+                  {background.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ marginTop: "16px", paddingTop: "16px", borderTop: "1px solid rgba(255, 255, 255, 0.1)" }}>
+            <button
+              type="button"
+              onClick={handleCopyDiagnostics}
+              style={{
+                width: "100%",
+                padding: "9px 12px",
+                background: "rgba(255, 255, 255, 0.08)",
+                border: "1px solid rgba(255, 255, 255, 0.14)",
+                borderRadius: "8px",
+                color: "rgba(255, 255, 255, 0.8)",
+                fontSize: "13px",
+                cursor: "pointer",
+              }}
+            >
+              {diagnosticsStatus}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadCaptures}
+              style={{
+                width: "100%",
+                marginTop: "8px",
+                padding: "9px 12px",
+                background: "rgba(255, 255, 255, 0.08)",
+                border: "1px solid rgba(255, 255, 255, 0.14)",
+                borderRadius: "8px",
+                color: "rgba(255, 255, 255, 0.8)",
+                fontSize: "13px",
+                cursor: "pointer",
+              }}
+            >
+              {captureStatus}
+            </button>
           </div>
 
         </div>

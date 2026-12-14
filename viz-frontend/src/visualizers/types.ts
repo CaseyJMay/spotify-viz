@@ -1,4 +1,4 @@
-import { Bands, Song, Config, Ripple, PianoParticle } from "../types";
+import { Bands, Song, Config, Ripple } from "../types";
 
 export interface VisualizerParams {
   ctx: CanvasRenderingContext2D;
@@ -11,7 +11,6 @@ export interface VisualizerParams {
   albumImage: HTMLImageElement | null;
   ripples: Ripple[];
   lastRippleTrigger: number;
-  pianoParticles: PianoParticle[];
   menuVisible: boolean;
 }
 

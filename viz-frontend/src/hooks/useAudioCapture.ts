@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bands } from "../types";
 import { computeBands } from "../audio/buckets";
+import { recordDiagnostic } from "../diagnostics";
 
 export type CaptureStatus =
   | "idle"
@@ -8,6 +9,14 @@ export type CaptureStatus =
   | "capturing"
   | "error"
   | "unsupported";
+
+export interface PcmCaptureChunk {
+  samples: Float32Array;
+  sampleRate: number;
+  endedAt: number;
+}
+
+export type PcmCaptureListener = (chunk: PcmCaptureChunk) => void;
 
 const FFT_SIZE = 2048;
 // Lower smoothing keeps the snappy response of the original raw-FFT pipeline.
@@ -30,7 +39,7 @@ function isSupported(): boolean {
  * the 25 visualizer bands using a Web Audio AnalyserNode. Replaces the old
  * Python/PortAudio loopback pipeline. Requires a user gesture to start.
  */
-export function useAudioCapture() {
+export function useAudioCapture(capturePcm = false) {
   const [bands, setBands] = useState<Bands>({});
   const [status, setStatus] = useState<CaptureStatus>(
     isSupported() ? "idle" : "unsupported"
@@ -41,6 +50,9 @@ export function useAudioCapture() {
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const pcmProcessorRef = useRef<ScriptProcessorNode | null>(null);
+  const pcmMuteRef = useRef<GainNode | null>(null);
+  const pcmListenersRef = useRef(new Set<PcmCaptureListener>());
   const dataRef = useRef<Float32Array<ArrayBuffer> | null>(null);
   const rafRef = useRef<number>(0);
   const lastUpdateRef = useRef<number>(0);
@@ -48,7 +60,15 @@ export function useAudioCapture() {
   // as well. This prevents rapid clicks from opening several share dialogs.
   const startPendingRef = useRef(false);
 
+  const subscribePcm = useCallback((listener: PcmCaptureListener) => {
+    pcmListenersRef.current.add(listener);
+    return () => {
+      pcmListenersRef.current.delete(listener);
+    };
+  }, []);
+
   const stop = useCallback(() => {
+    recordDiagnostic("capture-stop");
     cancelAnimationFrame(rafRef.current);
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
@@ -58,6 +78,9 @@ export function useAudioCapture() {
       audioCtxRef.current = null;
     }
     analyserRef.current = null;
+    if (pcmProcessorRef.current) pcmProcessorRef.current.onaudioprocess = null;
+    pcmProcessorRef.current = null;
+    pcmMuteRef.current = null;
     dataRef.current = null;
     setBands({});
     setStatus(isSupported() ? "idle" : "unsupported");
@@ -70,6 +93,7 @@ export function useAudioCapture() {
       return;
     }
     startPendingRef.current = true;
+    recordDiagnostic("capture-request");
     setStatus("requesting");
     setError(null);
     try {
@@ -83,6 +107,7 @@ export function useAudioCapture() {
       const audioTracks = stream.getAudioTracks();
       if (audioTracks.length === 0) {
         stream.getTracks().forEach((t) => t.stop());
+        recordDiagnostic("capture-no-audio-track");
         setError(
           'No audio was shared. Re-share and make sure "Share tab audio" is checked.'
         );
@@ -97,6 +122,25 @@ export function useAudioCapture() {
       analyser.fftSize = FFT_SIZE;
       analyser.smoothingTimeConstant = SMOOTHING_TIME_CONSTANT;
       source.connect(analyser);
+      if (capturePcm) {
+        const pcmProcessor = audioCtx.createScriptProcessor(4096, 1, 1);
+        const pcmMute = audioCtx.createGain();
+        pcmMute.gain.value = 0;
+        source.connect(pcmProcessor);
+        pcmProcessor.connect(pcmMute);
+        pcmMute.connect(audioCtx.destination);
+        pcmProcessor.onaudioprocess = (event) => {
+          if (pcmListenersRef.current.size === 0) return;
+          const chunk: PcmCaptureChunk = {
+            samples: new Float32Array(event.inputBuffer.getChannelData(0)),
+            sampleRate: audioCtx.sampleRate,
+            endedAt: performance.now(),
+          };
+          for (const listener of pcmListenersRef.current) listener(chunk);
+        };
+        pcmProcessorRef.current = pcmProcessor;
+        pcmMuteRef.current = pcmMute;
+      }
 
       streamRef.current = stream;
       setCaptureStream(stream);
@@ -110,6 +154,11 @@ export function useAudioCapture() {
       // Fires when the user hits the browser's "Stop sharing" control.
       audioTracks[0].addEventListener("ended", stop);
 
+      recordDiagnostic("capture-start", {
+        audioTrackLabel: audioTracks[0].label,
+        audioContextState: audioCtx.state,
+        sampleRate: audioCtx.sampleRate,
+      });
       setStatus("capturing");
 
       const tick = () => {
@@ -129,17 +178,21 @@ export function useAudioCapture() {
     } catch (e) {
       // The picker being dismissed is not an error worth surfacing.
       if (e instanceof DOMException && e.name === "NotAllowedError") {
+        recordDiagnostic("capture-cancelled");
         setStatus("idle");
         return;
       }
+      recordDiagnostic("capture-error", {
+        message: e instanceof Error ? e.message : String(e),
+      });
       setError(e instanceof Error ? e.message : "Failed to start audio capture.");
       setStatus("error");
     } finally {
       startPendingRef.current = false;
     }
-  }, [stop]);
+  }, [capturePcm, stop]);
 
   useEffect(() => () => stop(), [stop]);
 
-  return { bands, status, error, captureStream, start, stop };
+  return { bands, status, error, captureStream, subscribePcm, start, stop };
 }

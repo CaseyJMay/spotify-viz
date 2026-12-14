@@ -1,14 +1,20 @@
 import { Visualizer } from "./types";
 import { radialBarsVisualizer } from "./radialBars";
-import { equalizerBarsVisualizer } from "./equalizerBars";
 import { lineWaveVisualizer } from "./lineWave";
 import { fluidShapesVisualizer } from "./fluidShapes";
+import { auroraRibbonsVisualizer } from "./auroraRibbons";
+import { topographicEchoesVisualizer } from "./topographicEchoes";
+import { orbitalSystemVisualizer } from "./orbitalSystem";
+import { spectrumCascadeVisualizer } from "./spectrumCascade";
 
 export const VISUALIZERS: Record<string, Visualizer> = {
-  radialBars: radialBarsVisualizer,
-  equalizerBars: equalizerBarsVisualizer,
-  lineWave: lineWaveVisualizer,
   fluidShapes: fluidShapesVisualizer,
+  auroraRibbons: auroraRibbonsVisualizer,
+  topographicEchoes: topographicEchoesVisualizer,
+  orbitalSystem: orbitalSystemVisualizer,
+  spectrumCascade: spectrumCascadeVisualizer,
+  radialBars: radialBarsVisualizer,
+  lineWave: lineWaveVisualizer,
 };
 
 export const DEFAULT_VISUALIZER = "fluidShapes";

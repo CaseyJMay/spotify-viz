@@ -1,123 +1,157 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { CaptureStatus } from "../hooks/useAudioCapture";
+import "./AudioCapturePrompt.css";
 
 interface AudioCapturePromptProps {
   status: CaptureStatus;
   error: string | null;
+  presentationReady: boolean;
   onStart: () => void;
 }
+
+const steps = [
+  "Open Spotify’s Now Playing view",
+  "Choose the Spotify tab",
+  "Turn on Share tab audio",
+];
 
 export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
   status,
   error,
+  presentationReady,
   onStart,
 }) => {
-  if (status === "capturing") return null;
-
+  const [visible, setVisible] = useState(status !== "capturing");
+  const [releasing, setReleasing] = useState(false);
+  const releasedForSessionRef = useRef(false);
+  const connected = status === "capturing";
   const unsupported = status === "unsupported";
   const requesting = status === "requesting";
 
+  useEffect(() => {
+    if (!connected) {
+      releasedForSessionRef.current = false;
+      setVisible(true);
+      setReleasing(false);
+      return;
+    }
+    if (releasedForSessionRef.current) {
+      setVisible(false);
+      return;
+    }
+    setVisible(true);
+    setReleasing(false);
+
+    if (!presentationReady) return;
+
+    let hideTimer = 0;
+    const releaseTimer = window.setTimeout(() => {
+      releasedForSessionRef.current = true;
+      setReleasing(true);
+      hideTimer = window.setTimeout(() => setVisible(false), 1050);
+    }, 250);
+
+    return () => {
+      window.clearTimeout(releaseTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, [presentationReady, connected]);
+
+  if (!visible) return null;
+
   return (
     <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 2000,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "rgba(0, 0, 0, 0.85)",
-        backdropFilter: "blur(8px)",
-        WebkitBackdropFilter: "blur(8px)",
-      }}
+      className={
+        "onboarding" +
+        (connected ? " onboarding--connected" : "") +
+        (releasing ? " onboarding--ready" : "")
+      }
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={connected ? undefined : "onboarding-title"}
+      aria-label={connected ? "Spotify audio connected" : undefined}
     >
-      <div
-        style={{
-          maxWidth: "440px",
-          textAlign: "center",
-          color: "#ffffff",
-          padding: "32px",
-          fontFamily: "system-ui, -apple-system, sans-serif",
-        }}
-      >
-        <img
-          src="/vizjam-waveform.svg"
-          alt=""
-          width={82}
-          height={82}
-          style={{
-            display: "block",
-            margin: "0 auto 16px",
-            borderRadius: "18px",
-          }}
-        />
-        <h1 style={{ fontSize: "26px", margin: "0 0 12px" }}>
-          VizJam
-        </h1>
-
-        {unsupported ? (
-          <p style={{ opacity: 0.8, lineHeight: 1.5 }}>
-            Audio capture needs a Chromium-based browser (Chrome or Edge).
-            Firefox and Safari don&apos;t support sharing tab audio.
-          </p>
-        ) : (
-          <>
-            <p style={{ opacity: 0.8, lineHeight: 1.5, marginBottom: "20px" }}>
-              Play music in the Spotify Web Player tab, then click below and pick
-              that tab with <strong>&quot;Share tab audio&quot;</strong> checked.
-            </p>
-            <p
-              style={{
-                opacity: 0.55,
-                lineHeight: 1.45,
-                margin: "-8px 0 20px",
-                fontSize: "13px",
-              }}
-            >
-              For reliable cover art, open Spotify&apos;s fullscreen/Now Playing view
-              so the large artwork is centered, and keep Spotify at 100% zoom. After
-              sharing, return here and leave Spotify unfocused while its bottom-left
-              song label is read. Everything is read locally.
-            </p>
-            <button
-              onClick={onStart}
-              disabled={requesting}
-              aria-busy={requesting}
-              style={{
-                background: requesting ? "#168a40" : "#1db954",
-                color: "#ffffff",
-                border: "none",
-                borderRadius: "24px",
-                padding: "12px 28px",
-                fontSize: "16px",
-                fontWeight: 600,
-                cursor: requesting ? "wait" : "pointer",
-                opacity: requesting ? 0.8 : 1,
-                minWidth: "190px",
-              }}
-            >
-              {requesting
-                ? "Opening share picker…"
-                : status === "error"
-                  ? "Try again"
-                  : "Start audio"}
-            </button>
-            {requesting && (
-              <p
-                role="status"
-                style={{ opacity: 0.65, marginTop: "12px", fontSize: "13px" }}
-              >
-                Choose the Spotify tab in Chrome&apos;s window.
-              </p>
-            )}
-            {error && (
-              <p style={{ color: "#ff6b6b", marginTop: "16px", fontSize: "14px" }}>
-                {error}
-              </p>
-            )}
-          </>
-        )}
+      <div className="onboarding__ambient" aria-hidden="true">
+        <span className="onboarding__orb onboarding__orb--one" />
+        <span className="onboarding__orb onboarding__orb--two" />
+        <span className="onboarding__grain" />
       </div>
+
+      <main className="onboarding__content">
+        <div className="onboarding__portal" aria-hidden="true">
+          <span className="onboarding__ring onboarding__ring--outer" />
+          <span className="onboarding__ring onboarding__ring--inner" />
+          <span className="onboarding__mark-glow" />
+          <img className="onboarding__mark" src="/vizjam-waveform-mark.svg" alt="" />
+        </div>
+
+        {connected ? (
+          <div className="onboarding__connected-copy" role="status">
+            <span className="onboarding__connected-dot" />
+            <span>{presentationReady ? "Canvas ready" : "Preparing your canvas"}</span>
+          </div>
+        ) : (
+          <div className="onboarding__intro">
+            <p className="onboarding__eyebrow">Live audio-reactive visuals</p>
+            <h1 id="onboarding-title">Turn your music into motion.</h1>
+            <p className="onboarding__lede">
+              Connect a Spotify tab and watch every track become a living canvas.
+            </p>
+
+            {unsupported ? (
+              <div className="onboarding__notice onboarding__notice--error">
+                VizJam needs Chrome or Edge to capture audio from a shared tab.
+              </div>
+            ) : (
+              <>
+                <ol className="onboarding__steps" aria-label="Connection steps">
+                  {steps.map((step, index) => (
+                    <li key={step}>
+                      <span>{index + 1}</span>
+                      <p>{step}</p>
+                    </li>
+                  ))}
+                </ol>
+
+                <button
+                  className="onboarding__button"
+                  onClick={onStart}
+                  disabled={requesting}
+                  aria-busy={requesting}
+                >
+                  <span>
+                    {requesting
+                      ? "Choose your Spotify tab"
+                      : status === "error"
+                        ? "Try connecting again"
+                        : "Connect Spotify audio"}
+                  </span>
+                  {requesting ? (
+                    <span className="onboarding__loader" aria-hidden="true" />
+                  ) : (
+                    <span className="onboarding__arrow" aria-hidden="true">→</span>
+                  )}
+                </button>
+
+                {requesting && (
+                  <p className="onboarding__status" role="status">
+                    VizJam is waiting for your selection…
+                  </p>
+                )}
+                {error && (
+                  <div className="onboarding__notice onboarding__notice--error" role="alert">
+                    {error}
+                  </div>
+                )}
+                <p className="onboarding__privacy">
+                  <span aria-hidden="true">◇</span>
+                  Audio and artwork stay in your browser.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </main>
     </div>
   );
 };

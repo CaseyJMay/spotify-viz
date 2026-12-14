@@ -1,20 +1,10 @@
 import { useEffect, useRef } from "react";
 import { Bands, Ripple, Config } from "../types";
-import {
-  BUFFER_DURATION,
-  LONG_TERM_DURATION,
-  DEBOUNCE_MS,
-  MIN_THRESHOLD,
-  BASS_BUCKET_INDICES,
-} from "../constants";
+import { BUFFER_DURATION } from "../constants";
 
 // Primary bass frequencies: buckets 1-2 (20-60 Hz) - most reliable indicators
 // Training data shows bucket1 is highest in 52% of samples, bucket2 in 33%
 const PRIMARY_BASS_BUCKET_INDICES = [1, 2];
-// Secondary bass frequencies: buckets 3-4 (60-120 Hz) - included for completeness
-const SECONDARY_BASS_BUCKET_INDICES = [3, 4];
-// All bass buckets for comprehensive detection
-const ALL_BASS_BUCKET_INDICES = [1, 2, 3, 4];
 // Mid/high frequencies to check for bass dominance
 const MID_HIGH_BUCKET_INDICES = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
@@ -53,10 +43,6 @@ export function useRippleDetection(bands: Bands, config: Config) {
     const primaryBassBuckets = PRIMARY_BASS_BUCKET_INDICES.map((i) => bands[`bucket${i}`] || 0);
     const primaryBassAmplitude = Math.max(...primaryBassBuckets);
     
-    // Get all bass frequencies for comprehensive detection
-    const allBassBuckets = ALL_BASS_BUCKET_INDICES.map((i) => bands[`bucket${i}`] || 0);
-    const currentBassAmplitude = Math.max(...allBassBuckets);
-
     // Get mid/high frequencies for dominance check
     const midHighBuckets = MID_HIGH_BUCKET_INDICES.map((i) => bands[`bucket${i}`] || 0);
     const midHighAmplitude = Math.max(...midHighBuckets);

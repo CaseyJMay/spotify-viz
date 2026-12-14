@@ -36,3 +36,6 @@ bass-training-data-*.json
 .DS_Store
 Thumbs.db
 
+
+# Wrangler cache
+.wrangler/

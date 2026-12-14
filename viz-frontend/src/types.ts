@@ -16,19 +16,11 @@ export interface Ripple {
   startTime: number;
 }
 
-export interface PianoParticle {
-  startTime: number;
-  x: number;
-  y: number;
-  velocity: number;
-  size: number;
-  opacity: number;
-}
 
 export interface Config {
   ripples: boolean;
   bassThump: boolean;
-  pianoParticles: boolean;
   visualizer: string; // Visualizer ID (e.g., "radialBars", "lineWave", "fluidShapes")
+  background: string;
 }
 

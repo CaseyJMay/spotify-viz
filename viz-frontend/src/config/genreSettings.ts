@@ -1,5 +1,3 @@
-import { Config } from "../types";
-
 /**
  * Genre-based default settings configuration.
  * These settings are applied automatically when a song's genre matches.
@@ -8,77 +6,76 @@ import { Config } from "../types";
 export interface GenreSettings {
   ripples: boolean;
   bassThump: boolean;
-  pianoParticles: boolean;
 }
 
 export const GENRE_SETTINGS: Record<string, GenreSettings> = {
-  // Classical/Neoclassical genres - no bass thump, no ripples, but piano particles
-  classical: { ripples: false, bassThump: false, pianoParticles: true },
-  neoclassical: { ripples: false, bassThump: false, pianoParticles: true },
-  "neoclassical darkwave": { ripples: false, bassThump: false, pianoParticles: true },
-  opera: { ripples: false, bassThump: false, pianoParticles: false },
-  "classical performance": { ripples: false, bassThump: false, pianoParticles: true },
+  // Classical/Neoclassical genres - no bass thump, no ripples
+  classical: { ripples: false, bassThump: false },
+  neoclassical: { ripples: false, bassThump: false },
+  "neoclassical darkwave": { ripples: false, bassThump: false },
+  opera: { ripples: false, bassThump: false },
+  "classical performance": { ripples: false, bassThump: false },
   
   // Acoustic - no bass thump, no ripples
-  acoustic: { ripples: false, bassThump: false, pianoParticles: false },
-  "acoustic pop": { ripples: false, bassThump: false, pianoParticles: false },
-  "acoustic rock": { ripples: false, bassThump: false, pianoParticles: false },
+  acoustic: { ripples: false, bassThump: false },
+  "acoustic pop": { ripples: false, bassThump: false },
+  "acoustic rock": { ripples: false, bassThump: false },
   
   // Jazz - no bass thump, no ripples
-  jazz: { ripples: false, bassThump: false, pianoParticles: false },
-  "jazz fusion": { ripples: false, bassThump: false, pianoParticles: false },
-  "smooth jazz": { ripples: false, bassThump: false, pianoParticles: false },
-  bebop: { ripples: false, bassThump: false, pianoParticles: false },
-  swing: { ripples: false, bassThump: false, pianoParticles: false },
+  jazz: { ripples: false, bassThump: false },
+  "jazz fusion": { ripples: false, bassThump: false },
+  "smooth jazz": { ripples: false, bassThump: false },
+  bebop: { ripples: false, bassThump: false },
+  swing: { ripples: false, bassThump: false },
   
-  // Piano - no bass thump, no ripples, but piano particles
-  piano: { ripples: false, bassThump: false, pianoParticles: true },
-  "piano rock": { ripples: false, bassThump: false, pianoParticles: true },
+  // Piano - no bass thump, no ripples
+  piano: { ripples: false, bassThump: false },
+  "piano rock": { ripples: false, bassThump: false },
   
-  // New Age - similar to piano, gentle particles
-  "new age": { ripples: false, bassThump: false, pianoParticles: true },
-  newage: { ripples: false, bassThump: false, pianoParticles: true },
+  // New Age
+  "new age": { ripples: false, bassThump: false },
+  newage: { ripples: false, bassThump: false },
   
   // Folk - no ripples
-  folk: { ripples: false, bassThump: false, pianoParticles: false },
-  "folk rock": { ripples: false, bassThump: false, pianoParticles: false },
-  "indie folk": { ripples: false, bassThump: false, pianoParticles: false },
+  folk: { ripples: false, bassThump: false },
+  "folk rock": { ripples: false, bassThump: false },
+  "indie folk": { ripples: false, bassThump: false },
   
   // Ambient/Electronic - no ripples
-  ambient: { ripples: false, bassThump: false, pianoParticles: false },
-  "ambient pop": { ripples: false, bassThump: false, pianoParticles: false },
+  ambient: { ripples: false, bassThump: false },
+  "ambient pop": { ripples: false, bassThump: false },
   
   // Electronic/Dance - no ripples, bass thump enabled
-  electronic: { ripples: false, bassThump: true, pianoParticles: false },
-  edm: { ripples: false, bassThump: true, pianoParticles: false },
-  house: { ripples: false, bassThump: true, pianoParticles: false },
-  techno: { ripples: false, bassThump: true, pianoParticles: false },
-  trance: { ripples: false, bassThump: true, pianoParticles: false },
-  dubstep: { ripples: false, bassThump: true, pianoParticles: false },
-  "drum and bass": { ripples: false, bassThump: true, pianoParticles: false },
+  electronic: { ripples: false, bassThump: true },
+  edm: { ripples: false, bassThump: true },
+  house: { ripples: false, bassThump: true },
+  techno: { ripples: false, bassThump: true },
+  trance: { ripples: false, bassThump: true },
+  dubstep: { ripples: false, bassThump: true },
+  "drum and bass": { ripples: false, bassThump: true },
   
   // Rock/Metal - no ripples, bass thump enabled
-  rock: { ripples: false, bassThump: true, pianoParticles: false },
-  "hard rock": { ripples: false, bassThump: true, pianoParticles: false },
-  metal: { ripples: false, bassThump: true, pianoParticles: false },
-  "heavy metal": { ripples: false, bassThump: true, pianoParticles: false },
-  punk: { ripples: false, bassThump: true, pianoParticles: false },
+  rock: { ripples: false, bassThump: true },
+  "hard rock": { ripples: false, bassThump: true },
+  metal: { ripples: false, bassThump: true },
+  "heavy metal": { ripples: false, bassThump: true },
+  punk: { ripples: false, bassThump: true },
   
   // Hip-Hop/Rap - no ripples, bass thump enabled
-  hip: { ripples: false, bassThump: true, pianoParticles: false },
-  "hip hop": { ripples: false, bassThump: true, pianoParticles: false },
-  rap: { ripples: false, bassThump: true, pianoParticles: false },
-  trap: { ripples: false, bassThump: true, pianoParticles: false },
+  hip: { ripples: false, bassThump: true },
+  "hip hop": { ripples: false, bassThump: true },
+  rap: { ripples: false, bassThump: true },
+  trap: { ripples: false, bassThump: true },
   
   // Pop - no ripples, bass thump enabled
-  pop: { ripples: false, bassThump: true, pianoParticles: false },
-  "dance pop": { ripples: false, bassThump: true, pianoParticles: false },
-  "electro pop": { ripples: false, bassThump: true, pianoParticles: false },
+  pop: { ripples: false, bassThump: true },
+  "dance pop": { ripples: false, bassThump: true },
+  "electro pop": { ripples: false, bassThump: true },
   
   // R&B/Soul - no ripples, bass thump enabled
-  "r&b": { ripples: false, bassThump: true, pianoParticles: false },
-  soul: { ripples: false, bassThump: true, pianoParticles: false },
-  funk: { ripples: false, bassThump: true, pianoParticles: false },
+  "r&b": { ripples: false, bassThump: true },
+  soul: { ripples: false, bassThump: true },
+  funk: { ripples: false, bassThump: true },
 };
 
 /**
@@ -122,6 +119,5 @@ export function getGenreSettings(genres: string[]): GenreSettings | null {
 export const DEFAULT_SETTINGS: GenreSettings = {
   ripples: false,
   bassThump: false,
-  pianoParticles: false,
 };
 
