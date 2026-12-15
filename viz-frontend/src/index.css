@@ -1,22 +1,92 @@
+/* Afterglow: VizJam's visual language.
+   A near-black violet ground lit by the music; frosted glass, hairlines,
+   Instrument Serif for moments, Geist for everything else. */
+:root {
+  --ag-ground: #07060b;
+  --ag-ground-raised: #0e0b18;
+  --ag-ink: #f4f1ec;
+  --ag-ink-2: rgba(244, 241, 236, 0.74);
+  --ag-ink-3: rgba(244, 241, 236, 0.62);
+  --ag-ink-4: rgba(244, 241, 236, 0.4);
+  --ag-line: rgba(255, 255, 255, 0.1);
+  --ag-line-strong: rgba(255, 255, 255, 0.16);
+  --ag-glass: rgba(255, 255, 255, 0.05);
+  --ag-glass-hover: rgba(255, 255, 255, 0.1);
+  --ag-sheet: rgba(20, 18, 30, 0.66);
+  /* Accents follow the album art (set on .now-playing at runtime). */
+  --ag-accent: #ffd9e8;
+  --ag-accent-2: #8e9bff;
+  --ag-live: #9ee6c1;
+  --ag-serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --ag-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ag-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 html,
 body,
 #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #000000;
+  background: var(--ag-ground);
 }
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
+  color: var(--ag-ink);
+  font-family: var(--ag-sans);
+  font-weight: 400;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
+button {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgba(255, 217, 232, 0.3);
+}
+
 code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
+  font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Hide the cursor with the chrome when nothing has moved for a while. */
+body.is-idle,
+body.is-idle canvas {
+  cursor: none;
+}
+
+/* Desktop app: the window has no visible title bar, so this strip lets
+   people drag it (and double-click to zoom) like any Mac window. */
+.desktop-drag-region { position: fixed; top: 0; left: 0; right: 0; height: 28px; z-index: 900; -webkit-app-region: drag; app-region: drag; }
+
+/* Shared glass icon button. */
+.ag-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--ag-line);
+  border-radius: 50%;
+  color: var(--ag-ink);
+  background: var(--ag-glass);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  cursor: pointer;
+  transition: background 200ms ease, border-color 200ms ease, transform 200ms var(--ag-ease);
+  -webkit-app-region: no-drag;
+}
+.ag-icon-button:hover { background: var(--ag-glass-hover); border-color: var(--ag-line-strong); }
+.ag-icon-button:active { transform: scale(0.95); }
+.ag-icon-button:focus-visible,
+.ag-focus:focus-visible { outline: 2px solid var(--ag-ink); outline-offset: 3px; }
+.ag-icon-button svg { width: 18px; height: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
 }

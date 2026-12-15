@@ -4,6 +4,9 @@ export interface Song {
   album_cover: string;
   progress: number;
   is_playing: boolean;
+  /** Track length in seconds, when known (desktop app). */
+  duration?: number;
+  album?: string;
   artist_icon?: string;
   genres?: string[];
 }

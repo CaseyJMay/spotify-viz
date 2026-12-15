@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bands } from "../types";
 import { computeBands } from "../audio/buckets";
 import { recordDiagnostic } from "../diagnostics";
+import { getBridge, isDesktopApp } from "../native/bridge";
 
 export type CaptureStatus =
   | "idle"
@@ -38,6 +39,10 @@ function isSupported(): boolean {
  * Captures audio from a shared tab/window via getDisplayMedia and turns it into
  * the 25 visualizer bands using a Web Audio AnalyserNode. Replaces the old
  * Python/PortAudio loopback pipeline. Requires a user gesture to start.
+ *
+ * In the desktop app the same getDisplayMedia call is answered by Electron
+ * with the computer's own audio (no picker), so capture starts by itself and
+ * the unused screen video is stopped right away.
  */
 export function useAudioCapture(capturePcm = false) {
   const [bands, setBands] = useState<Bands>({});
@@ -104,12 +109,20 @@ export function useAudioCapture(capturePcm = false) {
         audio: { systemAudio: "include" } as MediaTrackConstraints,
       });
 
+      const desktop = isDesktopApp();
+      // The desktop app reads track info from Spotify, so the screen video is
+      // never needed there. Stop it so macOS isn't recording the display.
+      const debug = getBridge()?.debug ?? [];
+      if (desktop && !debug.includes("keep-video")) stream.getVideoTracks().forEach((t) => t.stop());
+
       const audioTracks = stream.getAudioTracks();
       if (audioTracks.length === 0) {
         stream.getTracks().forEach((t) => t.stop());
         recordDiagnostic("capture-no-audio-track");
         setError(
-          'No audio was shared. Re-share and make sure "Share tab audio" is checked.'
+          desktop
+            ? "VizJam couldn't hear your Mac's audio. Check its permission in System Settings › Privacy & Security."
+            : 'No audio was shared. Re-share and make sure "Share tab audio" is checked.'
         );
         setStatus("error");
         return;
@@ -169,6 +182,17 @@ export function useAudioCapture(capturePcm = false) {
           const now = performance.now();
           if (now - lastUpdateRef.current >= UPDATE_INTERVAL_MS) {
             lastUpdateRef.current = now;
+            if (debug.includes("level")) {
+              let peak = -Infinity;
+              for (let i = 0; i < data.length; i++) if (data[i] > peak) peak = data[i];
+              (window as unknown as { __vizjamLevel?: unknown }).__vizjamLevel = {
+                peakDb: Math.round(peak),
+                audio: audioTracks[0].readyState,
+                muted: audioTracks[0].muted,
+                video: stream.getVideoTracks()[0]?.readyState ?? "none",
+                ctx: audioCtx.state,
+              };
+            }
             setBands(computeBands(data, audioCtx.sampleRate, analyserNode.fftSize));
           }
         }
@@ -176,8 +200,9 @@ export function useAudioCapture(capturePcm = false) {
       };
       rafRef.current = requestAnimationFrame(tick);
     } catch (e) {
-      // The picker being dismissed is not an error worth surfacing.
-      if (e instanceof DOMException && e.name === "NotAllowedError") {
+      // The picker being dismissed is not an error worth surfacing. (The
+      // desktop app has no picker, so there it means a missing permission.)
+      if (!isDesktopApp() && e instanceof DOMException && e.name === "NotAllowedError") {
         recordDiagnostic("capture-cancelled");
         setStatus("idle");
         return;
@@ -185,7 +210,13 @@ export function useAudioCapture(capturePcm = false) {
       recordDiagnostic("capture-error", {
         message: e instanceof Error ? e.message : String(e),
       });
-      setError(e instanceof Error ? e.message : "Failed to start audio capture.");
+      setError(
+        isDesktopApp()
+          ? "VizJam needs permission to hear your Mac's audio."
+          : e instanceof Error
+            ? e.message
+            : "Failed to start audio capture."
+      );
       setStatus("error");
     } finally {
       startPendingRef.current = false;
@@ -193,6 +224,11 @@ export function useAudioCapture(capturePcm = false) {
   }, [capturePcm, stop]);
 
   useEffect(() => () => stop(), [stop]);
+
+  // Desktop app: nothing to pick, so start listening as soon as we load.
+  useEffect(() => {
+    if (isDesktopApp()) start();
+  }, [start]);
 
   return { bands, status, error, captureStream, subscribePcm, start, stop };
 }

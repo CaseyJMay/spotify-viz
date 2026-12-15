@@ -11,6 +11,8 @@ interface FunModeProps {
   enabled: boolean;
   onToggle: () => void;
   onObservation?: (observation: FunLabObservation) => void;
+  /** The floating FUN button; off where Settings has the switch. */
+  showToggle?: boolean;
 }
 
 interface FunSpawn {
@@ -88,7 +90,7 @@ function makeExit(width: number, height: number, sizePx: number) {
   };
 }
 
-export const FunMode: React.FC<FunModeProps> = ({ bands, enabled, onToggle, onObservation }) => {
+export const FunMode: React.FC<FunModeProps> = ({ bands, enabled, onToggle, onObservation, showToggle = false }) => {
   const [spawns, setSpawns] = useState<FunSpawn[]>([]);
   const directorRef = useRef(createFunDirectorState(performance.now()));
   const nextIdRef = useRef(1);
@@ -265,6 +267,7 @@ export const FunMode: React.FC<FunModeProps> = ({ bands, enabled, onToggle, onOb
           </div>
         ))}
       </div>
+      {showToggle && (
       <button
         type="button"
         className={"fun-mode-toggle" + (enabled ? " fun-mode-toggle--active" : "")}
@@ -277,6 +280,7 @@ export const FunMode: React.FC<FunModeProps> = ({ bands, enabled, onToggle, onOb
         <span className="fun-mode-toggle__spark">✦</span>
         <span>FUN</span>
       </button>
+      )}
     </>
   );
 };

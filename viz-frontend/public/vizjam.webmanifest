@@ -3,29 +3,29 @@
   "name": "VizJam Music Visualizer",
   "icons": [
     {
-      "src": "vizjam-waveform.svg",
+      "src": "vizjam-halo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "vizjam-favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
+      "src": "vizjam-halo.ico",
+      "sizes": "64x64 48x48 32x32 16x16",
       "type": "image/x-icon"
     },
     {
-      "src": "vizjam-icon-192.png",
+      "src": "vizjam-halo-192.png",
       "type": "image/png",
       "sizes": "192x192"
     },
     {
-      "src": "vizjam-icon-512.png",
+      "src": "vizjam-halo-512.png",
       "type": "image/png",
       "sizes": "512x512"
     }
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#000000",
-  "background_color": "#000000"
+  "theme_color": "#07060B",
+  "background_color": "#07060B"
 }

@@ -1,16 +1,10 @@
 import { Bands, Song, Config, Ripple } from "../types";
 import {
-  FOOTER_HEIGHT,
-  ART_SIZE,
-  ART_X,
-  PROGRESS_BAR_HEIGHT,
-  PROGRESS_BAR_OFFSET_Y,
   ALBUM_RADIUS,
   RIPPLE_LIFETIME,
   RIPPLE_OPACITY,
   RIPPLE_LINE_WIDTH,
 } from "../constants";
-import { drawRoundedRect, drawEllipsedText, setFittedCanvasFont } from "../utils";
 import { getVisualizer, DEFAULT_VISUALIZER } from "../visualizers";
 import { getBackground, DEFAULT_BACKGROUND } from "../backgrounds";
 
@@ -27,7 +21,6 @@ interface DrawVisualizerParams {
   ripples: Ripple[];
   lastRippleTrigger: number;
   menuVisible: boolean;
-  showSongInfo: boolean;
 }
 
 export function drawVisualizer({
@@ -43,7 +36,6 @@ export function drawVisualizer({
   ripples,
   lastRippleTrigger,
   menuVisible,
-  showSongInfo,
 }: DrawVisualizerParams): void {
   // Canvas state survives clearRect and animation frames. Reset it so an
   // effect cannot leak shadows, filters, alpha, or blending into the next frame.
@@ -162,65 +154,5 @@ export function drawVisualizer({
       ctx.closePath();
       ctx.stroke();
     });
-  ctx.restore();
-
-  // Draw footer (track card) only when Spotify metadata is connected.
-  if (menuVisible && showSongInfo) {
-    drawFooter(ctx, canvas, song, albumImage);
-  }
-}
-
-function drawFooter(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, song: Song, albumImage: HTMLImageElement | null): void {
-  const footerY = canvas.height - FOOTER_HEIGHT;
-  const artSize = Math.max(64, Math.min(ART_SIZE, canvas.width * 0.11, FOOTER_HEIGHT - 48));
-  const artX = Math.max(18, Math.min(ART_X, canvas.width * 0.035));
-  const progressBarY = footerY + FOOTER_HEIGHT - PROGRESS_BAR_OFFSET_Y;
-  const artY = progressBarY - artSize + 5;
-  ctx.save();
-
-  ctx.save();
-  ctx.beginPath();
-  const radius = Math.max(5, artSize * 0.055);
-  ctx.roundRect(artX, artY, artSize, artSize, radius);
-  ctx.clip();
-  if (albumImage) {
-    ctx.drawImage(albumImage, artX, artY, artSize, artSize);
-  } else {
-    const placeholder = ctx.createLinearGradient(artX, artY, artX + artSize, artY + artSize);
-    placeholder.addColorStop(0, "rgba(255,255,255,.12)");
-    placeholder.addColorStop(1, "rgba(255,255,255,.035)");
-    ctx.fillStyle = placeholder;
-    ctx.fillRect(artX, artY, artSize, artSize);
-  }
-  ctx.restore();
-
-  const textX = artX + artSize + Math.max(14, artSize * 0.17);
-  const maxTextWidth = Math.max(0, canvas.width - textX - Math.max(24, canvas.width * 0.035));
-  const textBaseY = progressBarY - 14;
-  const title = song.title.trim();
-  const artists = song.artists.trim();
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-
-  if (title && maxTextWidth >= 48) {
-    setFittedCanvasFont(ctx, title, 700, Math.max(17, Math.min(23, canvas.width / 70)), 15, maxTextWidth);
-    ctx.fillStyle = "#ffffff";
-    drawEllipsedText(ctx, title, textX, textBaseY - 27, maxTextWidth);
-  }
-  if (artists && maxTextWidth >= 48) {
-    setFittedCanvasFont(ctx, artists, 400, Math.max(14, Math.min(18, canvas.width / 88)), 13, maxTextWidth);
-    ctx.fillStyle = "rgba(255,255,255,.7)";
-    drawEllipsedText(ctx, artists, textX, textBaseY - 2, maxTextWidth);
-  }
-  if (song.progress >= 0 && maxTextWidth > 0) {
-    const elapsedWidth = maxTextWidth * Math.max(0, Math.min(1, song.progress));
-    const trackY = progressBarY + (PROGRESS_BAR_HEIGHT - 2) / 2;
-    ctx.fillStyle = "rgba(255,255,255,.3)";
-    drawRoundedRect(ctx, textX, trackY, maxTextWidth, 2, 1);
-    if (elapsedWidth > 0) {
-      ctx.fillStyle = "#fff";
-      drawRoundedRect(ctx, textX, progressBarY, elapsedWidth, PROGRESS_BAR_HEIGHT, 1.5);
-    }
-  }
   ctx.restore();
 }

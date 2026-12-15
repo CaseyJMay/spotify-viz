@@ -39,3 +39,8 @@ Thumbs.db
 
 # Wrangler cache
 .wrangler/
+
+# Build output (PyInstaller, Vite)
+/build/
+/dist/
+viz-frontend/dist/

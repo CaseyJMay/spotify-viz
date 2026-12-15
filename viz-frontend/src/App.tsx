@@ -10,28 +10,61 @@ import {
   useGenreSettings,
   useScreenMetadata,
   useFunModeLab,
+  useNativeTrack,
 } from "./hooks";
-import { PlaybackControls, ConfigMenu, AudioCapturePrompt, FunMode, FunModeLab } from "./components";
+import { AudioCapturePrompt, FunMode, FunModeLab, NowPlaying, SettingsSheet } from "./components";
+import { luminous, visualName } from "./components/labels";
+import { getBridge } from "./native/bridge";
 import { drawVisualizer } from "./canvas";
-import { DEFAULT_VISUALIZER } from "./visualizers";
-import { DEFAULT_BACKGROUND } from "./backgrounds";
+import { DEFAULT_VISUALIZER, VISUALIZERS } from "./visualizers";
+import { DEFAULT_BACKGROUND, BACKGROUNDS } from "./backgrounds";
 import { recordDiagnostic } from "./diagnostics";
+
+const CONFIG_KEY = "vizjam-config";
+
+// Restore the last visualizer/background/effects, ignoring anything stale
+// (e.g. a visualizer that has since been removed).
+function loadConfig(): Config {
+  const defaults: Config = {
+    ripples: false,
+    bassThump: false,
+    visualizer: DEFAULT_VISUALIZER,
+    background: DEFAULT_BACKGROUND,
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || "{}") as Partial<Config>;
+    return {
+      ripples: typeof saved.ripples === "boolean" ? saved.ripples : defaults.ripples,
+      bassThump: typeof saved.bassThump === "boolean" ? saved.bassThump : defaults.bassThump,
+      visualizer:
+        saved.visualizer && saved.visualizer in VISUALIZERS ? saved.visualizer : defaults.visualizer,
+      background:
+        saved.background && saved.background in BACKGROUNDS ? saved.background : defaults.background,
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 const App: React.FC = () => {
   const funLabEnabled = new URLSearchParams(window.location.search).get("__funLab") === "1";
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [config, setConfig] = useState<Config>({
-    ripples: false,
-    bassThump: false,
-    visualizer: DEFAULT_VISUALIZER, // Defaults to fluidShapes
-    background: DEFAULT_BACKGROUND,
-  });
+  const [config, setConfig] = useState<Config>(loadConfig);
+  useEffect(() => {
+    try {
+      localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+    } catch {
+      /* storage full or blocked: settings just won't persist */
+    }
+  }, [config]);
   const [funModeEnabled, setFunModeEnabled] = useState(
     () => localStorage.getItem("vizjam-fun-mode") === "true"
   );
 
   // Custom hooks
   const spotifyData = useSpotifyData();
+  // Desktop app: exact track info + controls straight from Spotify.
+  const native = useNativeTrack();
   const {
     bands,
     status: captureStatus,
@@ -40,28 +73,105 @@ const App: React.FC = () => {
     subscribePcm,
     start: startCapture,
   } = useAudioCapture(funLabEnabled);
-  const screenMetadata = useScreenMetadata(captureStream);
-  const song = screenMetadata.available ? screenMetadata.song : spotifyData.song;
+  // Reading the screen is only needed in the browser version.
+  const screenMetadata = useScreenMetadata(native.available ? null : captureStream);
+  const song = native.available
+    ? native.song
+    : screenMetadata.available
+      ? screenMetadata.song
+      : spotifyData.song;
   const funLab = useFunModeLab(funLabEnabled, captureStream, song, subscribePcm);
-  const isPlaying = spotifyData.isPlaying;
-  const metadataAvailable = screenMetadata.available || spotifyData.available;
-  const { menuVisible, menuExpanded, setMenuExpanded } = useMenuVisibility();
-  const { handlePlayPause, handleNext, handleBack } = usePlaybackControls();
+  const isPlaying = native.available ? native.isPlaying : spotifyData.isPlaying;
+  // In the desktop app the track card shows only while Spotify is open; with
+  // other audio sources it's a pure visualizer.
+  const metadataAvailable = native.available
+    ? native.spotifyRunning
+    : screenMetadata.available || spotifyData.available;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Chrome stays up while settings are open or the desktop player is paused.
+  const { menuVisible } = useMenuVisibility(settingsOpen || (native.available && !native.isPlaying));
+  const legacyControls = usePlaybackControls();
+  const handlePlayPause = (playing: boolean) =>
+    native.available ? native.control("playpause") : legacyControls.handlePlayPause(playing);
+  const handleNext = () =>
+    native.available ? native.control("next") : legacyControls.handleNext();
+  const handleBack = () =>
+    native.available ? native.control("previous") : legacyControls.handleBack();
   const { ripplesRef, lastRippleTriggerRef } = useRippleDetection(bands, config);
   const {
+    gradientColors,
     gradientColorsRef,
     previousGradientColorsRef,
     transitionProgressRef,
     albumImageRef,
   } = useImageLoading(song);
 
-  // Genre-based settings (auto-apply enabled by default)
+  // Genre-based settings need genres, which only the legacy Spotify API
+  // backend provides. Elsewhere they'd just reset saved choices each song.
   const { recordOverride } = useGenreSettings({
     song,
     config,
     onConfigChange: (updates) => setConfig((prev) => ({ ...prev, ...updates })),
-    autoApply: true,
+    autoApply: spotifyData.available,
   });
+
+  // Accents follow the album art: a light, glowing take on its two main colours.
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--ag-accent", luminous(gradientColors[0], "#ffd9e8"));
+    root.setProperty("--ag-accent-2", luminous(gradientColors[gradientColors.length - 1], "#8e9bff"));
+  }, [gradientColors]);
+
+  const visualIds = Object.keys(VISUALIZERS);
+  const nextVisual = () =>
+    setConfig((prev) => {
+      const index = visualIds.indexOf(prev.visualizer);
+      return { ...prev, visualizer: visualIds[(index + 1) % visualIds.length] };
+    });
+  const nextVisualRef = useRef(nextVisual);
+  nextVisualRef.current = nextVisual;
+
+  // The desktop app menu (⌘,) opens settings.
+  useEffect(() => {
+    const bridge = getBridge();
+    if (!bridge?.onCommand) return;
+    return bridge.onCommand((command) => {
+      if (command === "open-settings") setSettingsOpen(true);
+    });
+  }, []);
+
+  const toggleFunMode = () => {
+    setFunModeEnabled((current) => {
+      const next = !current;
+      localStorage.setItem("vizjam-fun-mode", String(next));
+      recordDiagnostic("fun-mode-toggle", { enabled: next });
+      return next;
+    });
+  };
+
+  // Keyboard: F full screen, V next visual style, Space plays/pauses in the desktop app.
+  const playPauseRef = useRef(() => {});
+  playPauseRef.current = () => handlePlayPause(isPlaying);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName)) return;
+      if (event.key === "f" || event.key === "F") {
+        event.preventDefault();
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else void document.documentElement.requestFullscreen().catch(() => {});
+      } else if (event.key === "v" || event.key === "V") {
+        event.preventDefault();
+        nextVisualRef.current();
+      } else if (event.key === " " && native.available) {
+        event.preventDefault();
+        playPauseRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [native.available]);
 
   const lastBandsRef = useRef(bands);
   const bandsUpdatedAtRef = useRef(performance.now());
@@ -147,7 +257,6 @@ const App: React.FC = () => {
           ripples: ripplesRef.current,
           lastRippleTrigger: lastRippleTriggerRef.current,
           menuVisible: current.menuVisible,
-          showSongInfo: current.metadataAvailable,
         });
       } catch (error) {
         recordDiagnostic("render-error", {
@@ -246,41 +355,49 @@ const App: React.FC = () => {
       <AudioCapturePrompt
         status={captureStatus}
         error={captureError}
-        presentationReady={screenMetadata.status === "ready"}
+        presentationReady={native.available || screenMetadata.status === "ready"}
         onStart={startCapture}
+        desktop={native.available}
       />
-      <ConfigMenu
-        visible={menuVisible}
-        expanded={menuExpanded}
+      <NowPlaying
+        song={song}
+        showTrack={metadataAvailable}
+        sourceLabel="Live from Spotify"
+        transport={
+          native.available || (spotifyData.available && !screenMetadata.available)
+            ? {
+                isPlaying,
+                onPlayPause: () => handlePlayPause(isPlaying),
+                onNext: handleNext,
+                onBack: handleBack,
+              }
+            : null
+        }
+        chromeVisible={menuVisible}
+        desktop={native.available}
+        visualName={visualName(config.visualizer, VISUALIZERS[config.visualizer]?.name ?? "")}
+        visualKey={config.visualizer}
+        onNextVisual={nextVisual}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+      <SettingsSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
         config={config}
-        onToggleExpanded={() => setMenuExpanded((prev) => !prev)}
         onConfigChange={(updates) => {
           recordOverride(updates); // Record user override
           setConfig((prev) => ({ ...prev, ...updates }));
         }}
+        funMode={funModeEnabled}
+        onToggleFunMode={toggleFunMode}
       />
-      {spotifyData.available && !screenMetadata.available && (
-        <PlaybackControls
-          isPlaying={isPlaying}
-          onPlayPause={() => handlePlayPause(isPlaying)}
-          onNext={handleNext}
-          onBack={handleBack}
-          visible={menuVisible}
-        />
-      )}
       <canvas ref={canvasRef} style={{ display: "block" }} />
+      {native.available && <div className="desktop-drag-region" aria-hidden="true" />}
       <FunMode
         bands={bands}
         enabled={funModeEnabled}
         onObservation={funLabEnabled ? funLab.observe : undefined}
-        onToggle={() => {
-          setFunModeEnabled((current) => {
-            const next = !current;
-            localStorage.setItem("vizjam-fun-mode", String(next));
-            recordDiagnostic("fun-mode-toggle", { enabled: next });
-            return next;
-          });
-        }}
+        onToggle={toggleFunMode}
       />
       {funLabEnabled && (
         <FunModeLab

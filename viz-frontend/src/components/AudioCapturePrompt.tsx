@@ -1,13 +1,88 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CaptureStatus } from "../hooks/useAudioCapture";
+import { getBridge } from "../native/bridge";
+import { HaloMark } from "./HaloMark";
 import "./AudioCapturePrompt.css";
+
+const LockIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </svg>
+);
 
 interface AudioCapturePromptProps {
   status: CaptureStatus;
   error: string | null;
   presentationReady: boolean;
   onStart: () => void;
+  /** Running inside the desktop app: system audio, no tab picker. */
+  desktop?: boolean;
 }
+
+// Desktop app: explain the one-time macOS permission and take the user
+// straight to the right System Settings page.
+const DesktopPermission: React.FC<{ error: string | null; onRetry: () => void }> = ({
+  error,
+  onRetry,
+}) => {
+  const bridge = getBridge();
+  const [screen, setScreen] = useState<string | undefined>();
+  useEffect(() => {
+    bridge?.getPermissions().then((p) => setScreen(p.screen)).catch(() => {});
+  }, [bridge]);
+  const needsSettings = screen === "denied" || screen === "restricted";
+
+  return (
+    <>
+      <ol className="onboarding__steps onboarding__steps--status">
+        <li className="onboarding__step--current">
+          <span className="onboarding__step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2" />
+            </svg>
+          </span>
+          <span className="onboarding__step-text">
+            <span>Hear your Mac’s audio</span>
+            <small>
+              {needsSettings
+                ? "Turn on VizJam in Privacy & Security › Screen Recording, then reopen it."
+                : error ?? "VizJam needs permission to hear your Mac’s audio."}
+            </small>
+          </span>
+          <span className="onboarding__step-status" role="status">Waiting</span>
+        </li>
+      </ol>
+      <div className="onboarding__actions">
+        {needsSettings ? (
+          <>
+            <button className="onboarding__button" onClick={() => bridge?.openPermissionSettings("screen")}>
+              Open System Settings
+            </button>
+            <button className="onboarding__button onboarding__button--quiet" onClick={() => bridge?.relaunch()}>
+              I’ve turned it on
+            </button>
+          </>
+        ) : (
+          <button className="onboarding__button" onClick={onRetry}>
+            Try again
+          </button>
+        )}
+      </div>
+      {needsSettings && (
+        <p className="onboarding__fineprint">
+          Already on and VizJam still asks? macOS is remembering an older copy.{" "}
+          <button className="onboarding__link" onClick={() => bridge?.resetPermissions()}>
+            Reset VizJam’s permission
+          </button>
+        </p>
+      )}
+    </>
+  );
+};
+
+const MAC_DOWNLOAD_URL = "https://github.com/CaseyJMay/spotify-viz/releases/latest";
+const isMac = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent);
 
 const steps = [
   "Open Spotify’s Now Playing view",
@@ -20,6 +95,7 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
   error,
   presentationReady,
   onStart,
+  desktop = false,
 }) => {
   const [visible, setVisible] = useState(status !== "capturing");
   const [releasing, setReleasing] = useState(false);
@@ -74,7 +150,6 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
       <div className="onboarding__ambient" aria-hidden="true">
         <span className="onboarding__orb onboarding__orb--one" />
         <span className="onboarding__orb onboarding__orb--two" />
-        <span className="onboarding__grain" />
       </div>
 
       <main className="onboarding__content">
@@ -82,23 +157,47 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
           <span className="onboarding__ring onboarding__ring--outer" />
           <span className="onboarding__ring onboarding__ring--inner" />
           <span className="onboarding__mark-glow" />
-          <img className="onboarding__mark" src="/vizjam-waveform-mark.svg" alt="" />
+          <HaloMark size={112} gradient glow className="onboarding__mark" />
         </div>
 
         {connected ? (
           <div className="onboarding__connected-copy" role="status">
             <span className="onboarding__connected-dot" />
-            <span>{presentationReady ? "Canvas ready" : "Preparing your canvas"}</span>
+            <span>{presentationReady ? "Listening" : "Tuning in"}</span>
           </div>
         ) : (
           <div className="onboarding__intro">
-            <p className="onboarding__eyebrow">Live audio-reactive visuals</p>
-            <h1 id="onboarding-title">Turn your music into motion.</h1>
-            <p className="onboarding__lede">
-              Connect a Spotify tab and watch every track become a living canvas.
-            </p>
+            {desktop ? (
+              <>
+                <h1 id="onboarding-title">
+                  Let VizJam <em>listen.</em>
+                </h1>
+                <p className="onboarding__lede">
+                  VizJam moves to whatever your Mac is playing. macOS asks for permission once. After
+                  that, just press play.
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 id="onboarding-title">
+                  Turn your music into <em>light.</em>
+                </h1>
+                <p className="onboarding__lede">
+                  Share your Spotify tab and every song becomes a living, breathing scene.
+                </p>
+              </>
+            )}
 
-            {unsupported ? (
+            {desktop ? (
+              status === "error" ? (
+                <DesktopPermission error={error} onRetry={onStart} />
+              ) : (
+                <p className="onboarding__status" role="status">
+                  <span className="onboarding__loader" aria-hidden="true" />
+                  Tuning in to your Mac…
+                </p>
+              )
+            ) : unsupported ? (
               <div className="onboarding__notice onboarding__notice--error">
                 VizJam needs Chrome or Edge to capture audio from a shared tab.
               </div>
@@ -107,8 +206,10 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
                 <ol className="onboarding__steps" aria-label="Connection steps">
                   {steps.map((step, index) => (
                     <li key={step}>
-                      <span>{index + 1}</span>
-                      <p>{step}</p>
+                      <span className="onboarding__step-number">{index + 1}</span>
+                      <span className="onboarding__step-text">
+                        <span>{step}</span>
+                      </span>
                     </li>
                   ))}
                 </ol>
@@ -126,11 +227,7 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
                         ? "Try connecting again"
                         : "Connect Spotify audio"}
                   </span>
-                  {requesting ? (
-                    <span className="onboarding__loader" aria-hidden="true" />
-                  ) : (
-                    <span className="onboarding__arrow" aria-hidden="true">→</span>
-                  )}
+                  {requesting && <span className="onboarding__loader" aria-hidden="true" />}
                 </button>
 
                 {requesting && (
@@ -144,9 +241,18 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
                   </div>
                 )}
                 <p className="onboarding__privacy">
-                  <span aria-hidden="true">◇</span>
-                  Audio and artwork stay in your browser.
+                  <LockIcon />
+                  Sound and artwork stay in your browser. Nothing is recorded or uploaded.
                 </p>
+                {isMac && (
+                  <a className="onboarding__desktop-cta" href={MAC_DOWNLOAD_URL} target="_blank" rel="noreferrer">
+                    <HaloMark size={18} compact />
+                    <span>
+                      <strong>VizJam for Mac</strong> follows the Spotify app on its own. No tab to share.
+                    </span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                )}
               </>
             )}
           </div>

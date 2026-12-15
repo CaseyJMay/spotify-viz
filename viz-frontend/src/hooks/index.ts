@@ -7,3 +7,4 @@ export { useRippleDetection } from "./useRippleDetection";
 export { useImageLoading } from "./useImageLoading";
 export { useGenreSettings } from "./useGenreSettings";
 export { useScreenMetadata } from "./useScreenMetadata";
+export { useNativeTrack } from "./useNativeTrack";

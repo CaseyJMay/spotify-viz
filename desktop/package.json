@@ -1,0 +1,84 @@
+{
+  "name": "vizjam-desktop",
+  "productName": "VizJam",
+  "version": "0.3.0",
+  "private": true,
+  "description": "VizJam desktop app: the VizJam visualizer with system audio and Spotify track info.",
+  "main": "main.cjs",
+  "scripts": {
+    "web:build": "npm --prefix ../viz-frontend run build",
+    "start": "npm run web:build && electron .",
+    "dev": "VIZJAM_DEV_URL=http://localhost:3000 electron .",
+    "dist": "npm run web:build && electron-builder --mac --arm64 --x64",
+    "icons": "node scripts/make-icons.cjs",
+    "app:local": "npm run web:build && electron-builder --mac --dir --arm64 && open dist/mac-arm64/VizJam.app"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.vizjam.desktop",
+    "productName": "VizJam",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "spotify.cjs",
+      "updates.cjs",
+      "assets/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../viz-frontend/build",
+        "to": "web"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "target": [
+        "dmg"
+      ],
+      "hardenedRuntime": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSAudioCaptureUsageDescription": "VizJam listens to the music you're playing so the visuals can react to it. Audio never leaves your Mac.",
+        "NSAppleEventsUsageDescription": "VizJam reads the current track and artwork from Spotify and can play, pause and skip."
+      },
+      "identity": null,
+      "minimumSystemVersion": "13.0"
+    },
+    "icon": "build/icon.png",
+    "artifactName": "VizJam-${version}-${arch}.${ext}",
+    "dmg": {
+      "title": "VizJam ${version}",
+      "contents": [
+        {
+          "x": 150,
+          "y": 200
+        },
+        {
+          "x": 450,
+          "y": 200,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 600,
+        "height": 400
+      }
+    },
+    "afterSign": "scripts/sign-mac.cjs"
+  },
+  "vizjam": {
+    "releases": {
+      "owner": "CaseyJMay",
+      "repo": "spotify-viz"
+    }
+  }
+}
