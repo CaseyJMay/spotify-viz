@@ -61,7 +61,7 @@ jobs:
       - name: Make sure the release is signed with the VizJam certificate
         run: |
           for app in desktop/dist/mac/VizJam.app desktop/dist/mac-arm64/VizJam.app; do
-            codesign -dv "$app" 2>&1 | grep -q "Authority=VizJam Self-Signed" || {
+            codesign -dv --verbose=2 "$app" 2>&1 | grep -q "Authority=VizJam Self-Signed" || {
               echo "::error::$app isn't signed with the VizJam certificate. Add the signing secrets."
               exit 1
             }
