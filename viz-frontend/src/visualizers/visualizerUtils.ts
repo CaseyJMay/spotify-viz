@@ -22,6 +22,44 @@ export function glowColor(colors: string[], index: number): string {
   return luminous(paletteColor(colors, index), "rgb(244, 241, 236)");
 }
 
+/**
+ * An album colour kept rich rather than pale: saturated, and lifted only as far
+ * as it needs to read on the dark ground. Several of these can overlap with
+ * "screen" without washing out to white, which the pale glowColor would.
+ */
+export function vividColor(colors: string[], index: number): string {
+  const rgb = paletteColor(colors, index).match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  const hex = paletteColor(colors, index).match(/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i);
+  let c: number[];
+  if (rgb) c = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  else if (hex) c = [parseInt(hex[1], 16), parseInt(hex[2], 16), parseInt(hex[3], 16)];
+  else return paletteColor(colors, index);
+  const avg = (c[0] + c[1] + c[2]) / 3;
+  c = c.map((v) => Math.max(0, Math.min(255, avg + (v - avg) * 1.6)));
+  // Bring the brightest channel up to about 210, never higher: bright enough
+  // to glow, with headroom left so overlaps stay coloured.
+  const top = Math.max(1, ...c);
+  const gain = Math.max(1, 210 / top);
+  c = c.map((v) => Math.min(225, v * gain + 14));
+  return "rgb(" + c.map(Math.round).join(", ") + ")";
+}
+
+/**
+ * A value that follows a target with separate rise and fall times, so a
+ * visual can react quickly without snapping. Keep one per thing that moves.
+ */
+export function createFollower(riseMs: number, fallMs: number): (target: number, now: number) => number {
+  let value = 0;
+  let last = -1;
+  return (target, now) => {
+    const dt = last < 0 ? 16 : Math.min(100, Math.max(0, now - last));
+    last = now;
+    const tau = target > value ? riseMs : fallMs;
+    value += (target - value) * (1 - Math.exp(-dt / Math.max(1, tau)));
+    return value;
+  };
+}
+
 export function colorWithAlpha(color: string, alpha: number): string {
   const rgb = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
   if (rgb) return "rgba(" + rgb[1] + ", " + rgb[2] + ", " + rgb[3] + ", " + clamp(alpha) + ")";
@@ -68,6 +106,9 @@ export function drawAlbumDisc(params: VisualizerParams): void {
   ctx.arc(centerX, centerY, haloRadius, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+
+  // With Vinyl on, the record is drawn on its own layer above this one.
+  if (params.config.vinyl) return;
 
   if (albumImage) {
     ctx.save();

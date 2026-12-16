@@ -27,6 +27,8 @@ export interface Ripple {
 export interface Config {
   ripples: boolean;
   bassThump: boolean;
+  /** Show the artwork as the label of a spinning record. */
+  vinyl: boolean;
   visualizer: string; // Visualizer ID (e.g., "radialBars", "lineWave", "fluidShapes")
   background: string;
 }

@@ -106,8 +106,6 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
 
   // Flash the style's name when it changes (not on first load).
   const [toast, setToast] = useState<string | null>(null);
-  // Artwork that fails to load (offline, expired link) falls back to the empty tile.
-  const [failedArt, setFailedArt] = useState<string | null>(null);
   const firstKeyRef = React.useRef(visualKey);
   useEffect(() => {
     if (visualKey === firstKeyRef.current) return;
@@ -120,7 +118,7 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
   const hasProgress = song.progress >= 0;
   const duration = song.duration ?? 0;
   const playing = transport ? transport.isPlaying : song.is_playing;
-  const subtitle = [song.artists, song.album].filter(Boolean).join("  ·  ");
+  const subtitle = [song.artists, song.album].filter(Boolean).join(" · ");
 
   return (
     <div className={"now-playing" + (chromeVisible ? "" : " now-playing--idle") + (desktop ? " now-playing--desktop" : "")}>
@@ -155,20 +153,20 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
         <footer className="np-bottom">
           <div className="np-row">
             <div className="np-track" key={song.title + song.artists}>
-              <div className="np-art">
-                {song.album_cover && failedArt !== song.album_cover ? (
-                  <img src={song.album_cover} alt="" draggable={false} onError={() => setFailedArt(song.album_cover)} />
-                ) : (
-                  <span className="np-art__empty" />
-                )}
-              </div>
+              <span className="np-rule" aria-hidden="true" />
               <div className="np-text">
                 <div className={"np-live" + (playing ? "" : " np-live--paused")}>
                   <span className="np-live__dot" aria-hidden="true" />
                   {playing ? sourceLabel : "Paused"}
                 </div>
                 <h1 className="np-title" title={song.title}>{song.title}</h1>
-                {subtitle && <p className="np-subtitle" title={subtitle}>{subtitle}</p>}
+                {subtitle && (
+                  <p className="np-subtitle" title={subtitle}>
+                    {song.artists && <span className="np-artist">{song.artists}</span>}
+                    {song.artists && song.album && <span className="np-sep" aria-hidden="true" />}
+                    {song.album && <span className="np-album">{song.album}</span>}
+                  </p>
+                )}
               </div>
             </div>
 

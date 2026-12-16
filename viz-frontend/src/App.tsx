@@ -17,6 +17,7 @@ import { AudioCapturePrompt, FunMode, FunModeLab, NowPlaying, SettingsSheet } fr
 import { luminous, visualName } from "./components/labels";
 import { getBridge } from "./native/bridge";
 import { drawVisualizer } from "./canvas";
+import { hideRecord, renderRecord } from "./canvas/vinyl";
 import { DEFAULT_VISUALIZER, VISUALIZERS } from "./visualizers";
 import { DEFAULT_BACKGROUND, BACKGROUNDS } from "./backgrounds";
 import { recordDiagnostic } from "./diagnostics";
@@ -29,6 +30,7 @@ function loadConfig(): Config {
   const defaults: Config = {
     ripples: false,
     bassThump: false,
+    vinyl: true,
     visualizer: DEFAULT_VISUALIZER,
     background: DEFAULT_BACKGROUND,
   };
@@ -37,6 +39,7 @@ function loadConfig(): Config {
     return {
       ripples: typeof saved.ripples === "boolean" ? saved.ripples : defaults.ripples,
       bassThump: typeof saved.bassThump === "boolean" ? saved.bassThump : defaults.bassThump,
+      vinyl: typeof saved.vinyl === "boolean" ? saved.vinyl : defaults.vinyl,
       visualizer:
         saved.visualizer && saved.visualizer in VISUALIZERS ? saved.visualizer : defaults.visualizer,
       background:
@@ -53,6 +56,7 @@ const App: React.FC = () => {
   const searchParams = new URLSearchParams(window.location.search);
   const funLabEnabled = searchParams.has("train") || searchParams.get("__funLab") === "1";
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const recordRef = useRef<HTMLCanvasElement>(null);
   const [config, setConfig] = useState<Config>(loadConfig);
   useEffect(() => {
     try {
@@ -286,6 +290,23 @@ const App: React.FC = () => {
         });
       }
 
+      // The record sits on its own full-resolution layer over the scene.
+      try {
+        if (current.config.vinyl) {
+          renderRecord(recordRef.current!, {
+            music,
+            song: current.song,
+            albumImage: albumImageRef.current,
+            accent: luminous(gradientColorsRef.current[0], "rgb(214, 205, 255)"),
+            bassThump: current.config.bassThump,
+          });
+        } else {
+          hideRecord(recordRef.current);
+        }
+      } catch (error) {
+        recordDiagnostic("render-error", { message: error instanceof Error ? error.message : String(error), layer: "record" });
+      }
+
       if (transitionProgressRef.current < 1) {
         transitionProgressRef.current = Math.min(1, transitionProgressRef.current + 0.01);
       }
@@ -411,6 +432,7 @@ const App: React.FC = () => {
         onToggleFunMode={toggleFunMode}
       />
       <canvas ref={canvasRef} className="viz-canvas" style={{ display: "block" }} />
+      <canvas ref={recordRef} className="viz-record" aria-hidden="true" />
       {native.available && <div className="desktop-drag-region" aria-hidden="true" />}
       <FunMode
         enabled={funModeEnabled}

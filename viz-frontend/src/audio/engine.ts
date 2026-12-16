@@ -171,6 +171,9 @@ export interface MusicState {
   silent: boolean;
   /** 25 bands, 0..1, each relative to its own recent peak, smoothed for display. */
   spectrum: number[];
+  /** The same 25 bands with a much quicker response: snaps up on a hit and
+   *  falls within about a tenth of a second. For equalizer-style visuals. */
+  spectrumFast: number[];
   /** Legacy-scale smoothed bands (roughly 0..120) for older visualizers. */
   bands: Record<string, number>;
   /** This frame's input bands, unprocessed (for recording and replay). */
@@ -311,6 +314,7 @@ export class MusicEngine {
   private compressedHistory: { t: number; c: Float64Array }[] = [];
   private peaks = new Float64Array(BAND_COUNT);
   private display = new Float64Array(BAND_COUNT);
+  private displayFast = new Float64Array(BAND_COUNT);
   private legacy = new Float64Array(BAND_COUNT);
   private kick = new OnsetDetector(120, 2.2, 0.035, 160, 0.45);
   private snare = new OnsetDetector(110, 2.4, 0.03, 140, 0.35);
@@ -382,6 +386,7 @@ export class MusicEngine {
     time: 0,
     silent: true,
     spectrum: new Array(BAND_COUNT).fill(0),
+    spectrumFast: new Array(BAND_COUNT).fill(0),
     bands: {},
     input: [],
     bass: 0,
@@ -489,6 +494,8 @@ export class MusicEngine {
       const tau = target > this.display[b] ? 60 : 380;
       this.display[b] += (target - this.display[b]) * follow(dt, tau);
       s.spectrum[b] = this.display[b];
+      this.displayFast[b] += (target - this.displayFast[b]) * follow(dt, target > this.displayFast[b] ? 12 : 110);
+      s.spectrumFast[b] = this.displayFast[b];
       const legacyTarget = silent ? 0 : (x / ref) * 40;
       this.legacy[b] += (legacyTarget - this.legacy[b]) * follow(dt, legacyTarget > this.legacy[b] ? 30 : 160);
       s.bands["bucket" + (b + 1)] = this.legacy[b];

@@ -166,6 +166,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             onChange={(ripples) => onConfigChange({ ripples })}
           />
           <Switch
+            label="Vinyl"
+            hint="The artwork spins as a record"
+            checked={config.vinyl}
+            onChange={(vinyl) => onConfigChange({ vinyl })}
+          />
+          <Switch
             label="Bass pulse"
             hint="The artwork breathes with every hit"
             checked={config.bassThump}

@@ -62,6 +62,7 @@ body.is-idle canvas {
 /* Desktop app: the window has no visible title bar, so this strip lets
    people drag it (and double-click to zoom) like any Mac window. */
 .desktop-drag-region { position: fixed; top: 0; left: 0; right: 0; height: 28px; z-index: 900; -webkit-app-region: drag; app-region: drag; }
+.viz-record { position: fixed; z-index: 1; display: none; pointer-events: none; transform-origin: 50% 50%; }
 
 /* Shared glass icon button. */
 .ag-icon-button {

@@ -1,11 +1,15 @@
 import { Visualizer } from "./types";
-import { colorWithAlpha, drawAlbumDisc, glowColor } from "./visualizerUtils";
+import { colorWithAlpha, createFollower, drawAlbumDisc, vividColor } from "./visualizerUtils";
 import { sampleSpectrum } from "./audioResponse";
 
 // Veil: aurora curtains drifting behind the artwork. Each curtain is brightest
 // along its lower edge and fades upward, with faint rays running through it.
 // The spectrum sets each curtain's height across the screen (bass in the
 // middle, treble at the edges); bass hits brighten and lift them evenly.
+//
+// The curtains overlap, so their colours are kept rich (vividColor) and each
+// one's brightness has a ceiling: three pale curtains peaking on the same bass
+// hit used to add up to a flash of white.
 
 interface Curtain {
   offset: number; // vertical position, as a share of the screen height
@@ -15,6 +19,10 @@ interface Curtain {
   phase: number;
   role: "low" | "mids" | "highs";
 }
+
+// Bass hits lift the curtains through an eased envelope, not the raw pulse.
+const lift = createFollower(70, 420);
+const roleFollowers = { low: createFollower(90, 500), mids: createFollower(90, 500), highs: createFollower(90, 500) };
 
 const CURTAINS: Curtain[] = [
   { offset: 0.1, height: 0.34, colorIndex: 1, speed: 0.07, phase: 0.4, role: "low" },
@@ -32,7 +40,12 @@ export const auroraRibbonsVisualizer: Visualizer = {
     const centerX = width / 2;
     const centerY = height / 2;
     const time = performance.now() / 1000;
-    const pulse = music.pulse.value;
+    const pulse = lift(music.pulse.value, performance.now());
+    const roles = {
+      low: roleFollowers.low(music.low, performance.now()),
+      mids: roleFollowers.mids(music.mids, performance.now()),
+      highs: roleFollowers.highs(music.highs, performance.now()),
+    };
     const step = 6;
     const count = Math.ceil(width / step) + 1;
 
@@ -40,8 +53,8 @@ export const auroraRibbonsVisualizer: Visualizer = {
     ctx.globalCompositeOperation = "screen";
 
     for (const curtain of CURTAINS) {
-      const color = glowColor(gradientColors, curtain.colorIndex);
-      const roleEnergy = music[curtain.role];
+      const color = vividColor(gradientColors, curtain.colorIndex);
+      const roleEnergy = roles[curtain.role];
       const baseY = centerY + curtain.offset * height;
       const maxHeight = curtain.height * height;
       const base: number[] = [];
@@ -67,7 +80,7 @@ export const auroraRibbonsVisualizer: Visualizer = {
 
       // The curtain: bright at its lower edge, fading upward.
       const gradient = ctx.createLinearGradient(0, baseY + 0.03 * height, 0, baseY - maxHeight);
-      const strength = 0.15 + roleEnergy * 0.16 + pulse * 0.1;
+      const strength = Math.min(0.3, 0.14 + roleEnergy * 0.12 + pulse * 0.06);
       gradient.addColorStop(0, colorWithAlpha(color, 0));
       gradient.addColorStop(0.08, colorWithAlpha(color, strength));
       gradient.addColorStop(0.45, colorWithAlpha(color, strength * 0.35));
@@ -81,7 +94,7 @@ export const auroraRibbonsVisualizer: Visualizer = {
       ctx.fill();
 
       // Rays: faint vertical threads that drift sideways through the curtain.
-      ctx.strokeStyle = colorWithAlpha(color, 0.035 + music.highs * 0.05 + pulse * 0.03);
+      ctx.strokeStyle = colorWithAlpha(color, 0.03 + roles.highs * 0.04 + pulse * 0.02);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       const drift = (time * curtain.speed * 40) % 11;
@@ -95,7 +108,7 @@ export const auroraRibbonsVisualizer: Visualizer = {
       ctx.stroke();
 
       // The bright lower edge.
-      ctx.strokeStyle = colorWithAlpha(color, 0.25 + roleEnergy * 0.25 + pulse * 0.2);
+      ctx.strokeStyle = colorWithAlpha(color, Math.min(0.5, 0.22 + roleEnergy * 0.18 + pulse * 0.1));
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       for (let i = 0; i < count; i += 1) {

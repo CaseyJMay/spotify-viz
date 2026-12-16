@@ -246,7 +246,8 @@
    which then glides round the wheel (half a turn on a drop, a little more
    each bar) and deepens on the beat with saturation and contrast, never
    brightness, so the scene floods with colour instead of flashing white. */
-body.is-raving .viz-canvas {
+body.is-raving .viz-canvas,
+body.is-raving .viz-record {
   transform-origin: 50% 50%;
   transform: scale(calc(1 + var(--rave) * (var(--rave-beat) * .03 + var(--rave-punch) * .075)));
   filter:
@@ -302,7 +303,7 @@ body.is-raving .viz-canvas {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body.is-raving .viz-canvas { transform: none; filter: hue-rotate(calc(var(--rave) * var(--rave-hue))) saturate(calc(1 + var(--rave) * .4)); }
+  body.is-raving .viz-canvas, body.is-raving .viz-record { transform: none; filter: hue-rotate(calc(var(--rave) * var(--rave-hue))) saturate(calc(1 + var(--rave) * .4)); }
   .fun-wash { transform: none; }
   .fun-lights { display: none; }
   .fun-card { transition: none; rotate: var(--fun-tilt); transform: none; }
