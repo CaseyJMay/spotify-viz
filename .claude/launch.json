@@ -44,6 +44,21 @@
         "--strictPort"
       ],
       "port": 3001
+    },
+    {
+      "name": "carthing",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "carthing",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "3002",
+        "--strictPort"
+      ],
+      "port": 3002
     }
   ]
 }

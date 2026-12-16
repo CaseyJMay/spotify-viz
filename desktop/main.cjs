@@ -33,6 +33,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const spotify = require("./spotify.cjs");
+const { createLink } = require("./link.cjs");
 const updates = require("./updates.cjs");
 
 const IS_MAC = process.platform === "darwin";
@@ -311,6 +312,7 @@ async function poll() {
   lastTrack = track;
 
   if (win && !win.isDestroyed()) win.webContents.send("track", track);
+  link?.track(track);
   if (startedPlaying && settings.openWhenMusicStarts && (!win || !win.isVisible())) {
     showWindow();
   }
@@ -320,6 +322,12 @@ async function poll() {
 }
 
 ipcMain.handle("track:get", () => lastTrack);
+
+// ---------- companion screens (the Car Thing) ----------
+// The page publishes beat data only while something is connected.
+let link = null;
+ipcMain.on("link:frame", (_event, frame) => link?.frame(frame));
+ipcMain.handle("link:active", () => Boolean(link?.active));
 
 // ---------- Linux audio output changes ----------
 function watchAudioOutput() {
@@ -634,6 +642,7 @@ app.on("second-instance", () => showWindow());
 app.on("activate", () => showWindow()); // dock icon click
 app.on("before-quit", () => {
   quitting = true;
+  link?.stop();
   if (IS_WIN) spotify.stopHelper?.();
 });
 
@@ -670,6 +679,16 @@ app.whenReady().then(() => {
   createTray();
   createWindow();
   watchAudioOutput();
+  link = createLink({
+    version: app.getVersion(),
+    getTrack: () => lastTrack,
+    control: (action) => spotify.control(action),
+    onActiveChange: (active) => {
+      if (win && !win.isDestroyed()) win.webContents.send("link:active", active);
+    },
+    log: (line) => console.log(line),
+  });
+  link.start();
   poll();
   if (process.env.VIZJAM_SELFTEST) selfTest();
   if (app.isPackaged) {

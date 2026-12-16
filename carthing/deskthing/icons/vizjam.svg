@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFD9E8"/><stop offset="1" stop-color="#8E9BFF"/></linearGradient><radialGradient id="bg" cx="0.5" cy="0.4" r="0.7"><stop offset="0" stop-color="#241B3D"/><stop offset="1" stop-color="#0B0914"/></radialGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="0.8"/></filter>
+  </defs>
+  
+  <rect x="0" y="0" width="64" height="64" rx="15" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="15" fill="none" stroke="#FFFFFF" stroke-opacity="0.1"/>
+  <g transform="scale(0.8533)">
+    <path d="M37.50 26.50L37.50 23.50M43.00 27.97L48.84 17.87M47.03 32.00L53.64 28.18M48.50 37.50L57.69 37.50M47.03 43.00L56.51 48.48M43.00 47.03L45.47 51.30M37.50 48.50L37.50 60.49M32.00 47.03L29.06 52.11M27.97 43.00L18.92 48.23M26.50 37.50L16.64 37.50M27.97 32.00L22.10 28.61M32.00 27.97L26.06 17.68" stroke="url(#g)" stroke-width="5.779999999999999" stroke-linecap="round" fill="none" opacity="0.6" filter="url(#glow)"/>
+    <path d="M37.50 26.50L37.50 23.50M43.00 27.97L48.84 17.87M47.03 32.00L53.64 28.18M48.50 37.50L57.69 37.50M47.03 43.00L56.51 48.48M43.00 47.03L45.47 51.30M37.50 48.50L37.50 60.49M32.00 47.03L29.06 52.11M27.97 43.00L18.92 48.23M26.50 37.50L16.64 37.50M27.97 32.00L22.10 28.61M32.00 27.97L26.06 17.68" stroke="url(#g)" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+  </g>
+</svg>

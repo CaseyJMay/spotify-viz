@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VizJam</title>
+  </head>
+  <body>
+    <canvas id="scene" width="800" height="480"></canvas>
+
+    <section class="now" id="now">
+      <h1 class="now__title" id="title"></h1>
+      <p class="now__artist" id="artist"></p>
+      <div class="progress">
+        <div class="progress__track"><div class="progress__fill" id="fill"></div></div>
+        <div class="progress__times"><span id="elapsed">0:00</span><span id="remaining"></span></div>
+      </div>
+      <div class="controls">
+        <button class="control" id="prev" aria-label="Previous">
+          <svg viewBox="0 0 24 24"><path d="M7 6v12M18 6.5v11L9.5 12z" /></svg>
+        </button>
+        <button class="control control--main" id="play" aria-label="Play or pause">
+          <svg class="icon-play" viewBox="0 0 24 24"><path d="M8.5 5.8v12.4L18.5 12z" /></svg>
+          <svg class="icon-pause" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" /></svg>
+        </button>
+        <button class="control" id="next" aria-label="Next">
+          <svg viewBox="0 0 24 24"><path d="M17 6v12M6 6.5v11l8.5-5.5z" /></svg>
+        </button>
+      </div>
+    </section>
+
+    <p class="caption" id="caption"></p>
+    <p class="look" id="look"></p>
+
+    <section class="notice" id="notice" hidden>
+      <h2 class="notice__title">Open VizJam on your computer</h2>
+      <p class="notice__text">This screen shows what VizJam hears.</p>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -40,3 +40,15 @@ There's nothing to set up: VizJam listens to whatever your computer plays (Pulse
 PipeWire) and reads the track and artwork from the Spotify app. It sits in the system tray and
 opens when Spotify starts playing. On GNOME, the tray icon needs the AppIndicator extension,
 which Ubuntu includes.
+
+## VizJam on a Car Thing
+
+If you have a Spotify Car Thing set up with [DeskThing](https://deskthing.app), it can show
+VizJam: the song, a spinning record and the visualizer, with the dial as a volume knob.
+
+1. Install VizJam (above) and DeskThing on the same computer.
+2. Download `VizJam-CarThing-*.zip`, then in DeskThing's apps page click **Upload Local File**
+   and choose it.
+3. Plug in the Car Thing and open VizJam from its app list.
+
+Keep VizJam and DeskThing open while you use it.

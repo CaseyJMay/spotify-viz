@@ -172,9 +172,32 @@ jobs:
           name: VizJam-windows
           path: desktop/dist/*.exe
 
+  carthing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: carthing/package-lock.json
+
+      - name: Build the Car Thing app
+        working-directory: carthing
+        run: |
+          npm ci
+          npx tsc --noEmit -p .
+          npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carthing
+          path: carthing/dist/VizJam-CarThing-*.zip
+
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [mac, linux, windows]
+    needs: [mac, linux, windows, carthing]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

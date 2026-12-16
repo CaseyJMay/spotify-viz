@@ -1,0 +1,282 @@
+/* Chrome 69: no flex gap, no inset, no clamp(), no backdrop-filter. */
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("./fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("./fonts/instrument-serif-latin-400-italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/geist-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+}
+
+:root {
+  --ink: #f4f1ec;
+  --ink-2: rgba(244, 241, 236, 0.74);
+  --ink-3: rgba(244, 241, 236, 0.46);
+  --accent: #ffc9dc;
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  width: 800px;
+  height: 480px;
+  overflow: hidden;
+  background: #08070c;
+  color: var(--ink);
+  font-family: "Geist", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: none;
+}
+
+#scene {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 800px;
+  height: 480px;
+}
+
+/* ---------------------------------------------------------- now playing */
+
+.now {
+  position: absolute;
+  top: 0;
+  left: 376px;
+  width: 400px;
+  height: 480px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  transition: opacity 0.45s var(--ease), transform 0.45s var(--ease);
+}
+.is-visual .now {
+  opacity: 0;
+  transform: translateX(40px);
+  pointer-events: none;
+}
+
+.now {
+  text-shadow: 0 0 2px rgba(8, 7, 12, 0.5), 0 1px 16px rgba(8, 7, 12, 0.9);
+}
+.now__title {
+  font-family: "Instrument Serif", serif;
+  font-weight: 400;
+  font-size: 46px;
+  line-height: 1.04;
+  letter-spacing: -0.01em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.now__title.is-long {
+  font-size: 37px;
+}
+.now__artist {
+  margin-top: 10px;
+  font-size: 23px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.now__album {
+  margin-top: 3px;
+  font-family: "Instrument Serif", serif;
+  font-style: italic;
+  font-size: 21px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress {
+  margin-top: 26px;
+}
+.progress__track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(244, 241, 236, 0.2);
+  overflow: hidden;
+}
+.progress__fill {
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.progress__times {
+  margin-top: 8px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.controls {
+  margin-top: 18px;
+  margin-left: -14px;
+  display: flex;
+  align-items: center;
+}
+.control {
+  width: 88px;
+  height: 88px;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  outline: none;
+  transition: transform 0.15s var(--ease), background 0.2s;
+}
+.control + .control {
+  margin-left: 16px;
+}
+.control svg {
+  width: 40px;
+  height: 40px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.control:active {
+  transform: scale(0.92);
+  background: rgba(244, 241, 236, 0.08);
+}
+.control--main {
+  width: 104px;
+  height: 104px;
+  background: var(--ink);
+  color: #0b0a10;
+}
+.control--main:active {
+  background: #d9d5cf;
+}
+.control--main svg {
+  width: 44px;
+  height: 44px;
+}
+.control--main .icon-pause {
+  fill: none;
+  stroke-width: 3.2;
+}
+.icon-pause,
+.is-playing .icon-play {
+  display: none;
+}
+.is-playing .icon-pause {
+  display: block;
+}
+
+.is-idle .progress,
+.is-idle .controls {
+  opacity: 0.35;
+}
+
+/* ---------------------------------------------------------- visualizer */
+
+.caption {
+  position: absolute;
+  left: 28px;
+  bottom: 22px;
+  max-width: 560px;
+  font-size: 15px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 0.8s var(--ease);
+}
+.caption em {
+  font-family: "Instrument Serif", serif;
+  font-style: normal;
+  font-size: 19px;
+  color: var(--ink);
+  margin-right: 8px;
+}
+.is-visual .caption.is-shown {
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------- not connected */
+
+.notice {
+  position: absolute;
+  top: 0;
+  left: 376px;
+  width: 400px;
+  height: 480px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.notice[hidden] {
+  display: none;
+}
+.notice__title {
+  font-family: "Instrument Serif", serif;
+  font-weight: 400;
+  font-size: 38px;
+  line-height: 1.05;
+}
+.notice__text {
+  margin-top: 14px;
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+.is-offline .now,
+.is-offline .caption {
+  display: none;
+}
+
+/* The look's name, shown briefly when you switch. */
+.look {
+  position: absolute;
+  top: 24px;
+  left: 0;
+  width: 800px;
+  text-align: center;
+  font-family: "Instrument Serif", serif;
+  font-size: 26px;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+  opacity: 0;
+  pointer-events: none;
+}
+.look.is-shown {
+  animation: look-name 1.8s var(--ease) both;
+}
+@keyframes look-name {
+  0% { opacity: 0; transform: translateY(-6px); }
+  15% { opacity: 1; transform: translateY(0); }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}

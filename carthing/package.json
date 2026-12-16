@@ -1,0 +1,23 @@
+{
+  "name": "vizjam-carthing",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "VizJam for the Spotify Car Thing, as a DeskThing app",
+  "scripts": {
+    "dev": "vite",
+    "build": "deskthing package && node scripts/finish-package.cjs",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@deskthing/client": "0.11.2",
+    "@deskthing/server": "0.11.6"
+  },
+  "devDependencies": {
+    "@deskthing/cli": "0.11.15",
+    "@deskthing/types": "0.11.18",
+    "@types/node": "^22.10.7",
+    "typescript": "^5.5.3",
+    "vite": "^5.4.15"
+  }
+}

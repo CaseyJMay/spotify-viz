@@ -5,6 +5,9 @@ import '@fontsource/instrument-serif/400-italic.css';
 import '@fontsource-variable/geist/wght.css';
 import './index.css';
 import App from './App';
+import { startLinkPublisher } from './native/link';
+
+startLinkPublisher();
 
 const root = ReactDOM.createRoot(
   document.getElementById('root') as HTMLElement

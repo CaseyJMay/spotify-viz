@@ -41,6 +41,18 @@ contextBridge.exposeInMainWorld("vizjam", {
     ipcRenderer.on("audio-source", handler);
     return () => ipcRenderer.removeListener("audio-source", handler);
   },
+  // Companion screens (the Car Thing): publish beat data while one is connected.
+  link: {
+    onActive(callback) {
+      const handler = (_event, active) => callback(active);
+      ipcRenderer.on("link:active", handler);
+      ipcRenderer.invoke("link:active").then(callback);
+      return () => ipcRenderer.removeListener("link:active", handler);
+    },
+    publish(frame) {
+      ipcRenderer.send("link:frame", frame);
+    },
+  },
   onCommand(callback) {
     const handler = (_event, command) => callback(command);
     ipcRenderer.on("command", handler);

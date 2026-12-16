@@ -1,0 +1,20 @@
+{
+  "id": "vizjam",
+  "label": "VizJam",
+  "version": "0.2.0",
+  "version_code": 2,
+  "description": "What's playing, with a visualizer that moves with the beat. Needs the VizJam desktop app.",
+  "author": "VizJam",
+  "isWebApp": true,
+  "isAudioSource": true,
+  "requires": [],
+  "platforms": ["windows", "linux", "mac", "mac64", "macarm", "arm64", "x64"],
+  "homepage": "https://vizjam.app",
+  "repository": "https://github.com/CaseyJMay/spotify-viz",
+  "updateUrl": "https://github.com/CaseyJMay/spotify-viz",
+  "tags": ["audiosource"],
+  "compatible_server": [11],
+  "compatible_client": [11],
+  "requiredVersions": { "server": ">=0.11.0", "client": ">=0.11.0" },
+  "template": "min"
+}

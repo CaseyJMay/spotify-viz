@@ -67,6 +67,8 @@ export function useAudioCapture(capturePcm = false) {
   const pcmListenersRef = useRef(new Set<PcmCaptureListener>());
   const dataRef = useRef<Float32Array<ArrayBuffer> | null>(null);
   const rafRef = useRef<number>(0);
+  const timerRef = useRef<number>(0);
+  const visibilityRef = useRef<(() => void) | null>(null);
   const lastUpdateRef = useRef<number>(0);
   // State updates are not synchronous, so guard the native picker with a ref
   // as well. This prevents rapid clicks from opening several share dialogs.
@@ -82,6 +84,11 @@ export function useAudioCapture(capturePcm = false) {
   const stop = useCallback(() => {
     recordDiagnostic("capture-stop");
     cancelAnimationFrame(rafRef.current);
+    window.clearTimeout(timerRef.current);
+    if (visibilityRef.current) {
+      document.removeEventListener("visibilitychange", visibilityRef.current);
+      visibilityRef.current = null;
+    }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setCaptureStream(null);
@@ -245,9 +252,27 @@ export function useAudioCapture(capturePcm = false) {
             setBands(frameBands);
           }
         }
-        rafRef.current = requestAnimationFrame(tick);
+        scheduleTick();
       };
-      rafRef.current = requestAnimationFrame(tick);
+      // A hidden window gets no animation frames, but a companion screen may
+      // still be showing the visuals, so keep analysing on a timer.
+      const scheduleTick = () => {
+        if (document.hidden) {
+          timerRef.current = window.setTimeout(tick, 33);
+        } else {
+          rafRef.current = requestAnimationFrame(tick);
+        }
+      };
+      scheduleTick();
+      // A frame requested just before the window hid never arrives: restart
+      // the loop on the right scheduler whenever visibility changes.
+      if (visibilityRef.current) document.removeEventListener("visibilitychange", visibilityRef.current);
+      visibilityRef.current = () => {
+        cancelAnimationFrame(rafRef.current);
+        window.clearTimeout(timerRef.current);
+        scheduleTick();
+      };
+      document.addEventListener("visibilitychange", visibilityRef.current);
     } catch (e) {
       // The picker being dismissed is not an error worth surfacing. (The
       // desktop app has no picker, so there it means a missing permission.)
