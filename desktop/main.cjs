@@ -1,13 +1,16 @@
-// VizJam desktop app (macOS and Linux).
+// VizJam desktop app (macOS, Windows and Linux).
 //
 // - Serves the existing visualizer (viz-frontend/build) from vizjam://app.
-// - macOS: answers the page's getDisplayMedia() call with the Mac's own audio
-//   (loopback), so there is no share picker. macOS asks once for permission.
+// - macOS and Windows: answers the page's getDisplayMedia() call with the
+//   computer's own audio (loopback), so there is no share picker. macOS asks
+//   once for permission; Windows doesn't ask.
 // - Linux: the page records the monitor of the current output device
 //   (PulseAudio/PipeWire); this process tells it which one (linux.cjs).
 // - Polls the Spotify desktop app for the current track and relays it to the
-//   page; play/pause/next go back the same way (AppleScript / MPRIS).
-// - Lives in the menu bar (tray on Linux) and can open itself when music starts.
+//   page; play/pause/next go back the same way (AppleScript / Windows media
+//   controls / MPRIS).
+// - Lives in the menu bar (the tray on Windows and Linux) and can open itself
+//   when music starts.
 // - Checks GitHub Releases for new versions.
 const {
   app,
@@ -34,9 +37,27 @@ const updates = require("./updates.cjs");
 
 const IS_MAC = process.platform === "darwin";
 const IS_LINUX = process.platform === "linux";
+const IS_WIN = process.platform === "win32";
 const linux = IS_LINUX ? require("./linux.cjs") : null;
 // Started by the login entry: stay in the tray until music starts.
 const START_HIDDEN = process.argv.includes("--hidden");
+
+// Test aid: VIZJAM_LOG_FILE=path copies the app's log there too (Windows apps
+// have no console to print to).
+if (process.env.VIZJAM_LOG_FILE) {
+  const logFile = process.env.VIZJAM_LOG_FILE;
+  for (const level of ["log", "error"]) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+      original(...args);
+      try {
+        fs.appendFileSync(logFile, args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ") + "\n");
+      } catch {
+        /* keep running without the copy */
+      }
+    };
+  }
+}
 
 const DEV_URL = process.env.VIZJAM_DEV_URL; // e.g. http://localhost:3000 (Vite)
 // Comma-separated debug flags for the page, e.g. VIZJAM_DEBUG=level,keep-video
@@ -127,8 +148,9 @@ function createWindow() {
     title: "VizJam",
     backgroundColor: "#07090d",
     ...(IS_MAC ? { titleBarStyle: "hiddenInset" } : {}),
-    // Linux: the window's own icon, and the menu bar tucked away (Alt shows it).
-    ...(IS_LINUX ? { icon: path.join(__dirname, "assets", "icon.png"), autoHideMenuBar: true } : {}),
+    // Windows and Linux: the window's own icon, and the menu bar tucked away
+    // (Alt shows it).
+    ...(!IS_MAC ? { icon: path.join(__dirname, "assets", "icon.png"), autoHideMenuBar: true } : {}),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -378,7 +400,9 @@ function buildAppMenu() {
       {
         label: "VizJam",
         submenu: [
-          { role: "about", label: "About VizJam" },
+          IS_WIN
+            ? { label: "About VizJam", click: () => showAbout() }
+            : { role: "about", label: "About VizJam" },
           {
             label: "Settings…",
             accelerator: "CommandOrControl+,",
@@ -432,6 +456,17 @@ function buildAppMenu() {
   );
 }
 
+// Windows has no built-in About panel.
+function showAbout() {
+  dialog.showMessageBox({
+    type: "info",
+    title: "About VizJam",
+    message: `VizJam ${app.getVersion()}`,
+    detail: "Live audio-reactive visuals for Spotify.\nhttps://vizjam.app",
+    icon: nativeImage.createFromPath(path.join(__dirname, "assets", "icon.png")),
+  });
+}
+
 // macOS privacy permissions. Before macOS 14.2, system audio comes with the
 // Screen Recording permission; once denied, macOS only lets the user turn it
 // on in System Settings (and the app must be reopened).
@@ -462,15 +497,18 @@ ipcMain.handle("permissions:reset", () => {
   quitting = true;
   app.exit(0);
 });
-// Open at login: macOS login items; Linux autostart entry (linux.cjs).
+// Open at login: macOS login items; Windows' Run key (started hidden in the
+// tray, like Linux); Linux autostart entry (linux.cjs).
+const LOGIN_ARGS = ["--hidden"];
 function getOpenAtLogin() {
   if (!app.isPackaged) return null;
-  return linux ? linux.getOpenAtLogin() : app.getLoginItemSettings().openAtLogin;
+  if (linux) return linux.getOpenAtLogin();
+  return app.getLoginItemSettings(IS_WIN ? { args: LOGIN_ARGS } : undefined).openAtLogin;
 }
 function setOpenAtLogin(enabled) {
   if (!app.isPackaged) return;
   if (linux) linux.setOpenAtLogin(enabled);
-  else app.setLoginItemSettings({ openAtLogin: enabled });
+  else app.setLoginItemSettings({ openAtLogin: enabled, ...(IS_WIN ? { args: LOGIN_ARGS } : {}) });
 }
 function currentPrefs() {
   return {
@@ -513,7 +551,9 @@ function updateTrayMenu() {
     t.error === "not-authorized"
       ? "Allow VizJam to control Spotify in System Settings"
       : t.error === "unavailable"
-        ? "Spotify isn't installed"
+        ? IS_WIN
+          ? "Can't read Windows' media controls"
+          : "Spotify isn't installed"
         : t.title
         ? `${t.state === "playing" ? "▶" : "❚❚"}  ${t.title} — ${t.artist}`
         : t.state === "not-running"
@@ -580,8 +620,9 @@ function createTray() {
     icon = nativeImage.createFromPath(path.join(__dirname, "assets", "trayTemplate.png"));
     icon.setTemplateImage(true);
   } else {
-    // Linux panels can be light or dark, so use the full-colour mark.
+    // Windows and Linux trays can be light or dark, so use the full-colour mark.
     icon = nativeImage.createFromPath(path.join(__dirname, "assets", "tray-linux.png"));
+    if (IS_WIN) icon = icon.resize({ width: 32, height: 32, quality: "best" });
   }
   tray = new Tray(icon);
   if (!IS_MAC) tray.on("click", () => showWindow()); // trays that report clicks
@@ -593,7 +634,12 @@ app.on("second-instance", () => showWindow());
 app.on("activate", () => showWindow()); // dock icon click
 app.on("before-quit", () => {
   quitting = true;
+  if (IS_WIN) spotify.stopHelper?.();
 });
+
+// Windows: notifications and the taskbar group belong to VizJam (the
+// installer's shortcut carries the same id).
+if (IS_WIN) app.setAppUserModelId("app.vizjam.desktop");
 
 app.whenReady().then(() => {
   loadSettings();

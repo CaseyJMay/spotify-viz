@@ -1,4 +1,5 @@
-# Builds the VizJam Mac and Linux apps and publishes them to GitHub Releases.
+# Builds the VizJam Mac, Windows and Linux apps and publishes them to GitHub
+# Releases.
 #
 # To ship a version: bump "version" in desktop/package.json, commit, then push
 # a matching tag, e.g.  git tag v0.3.0 && git push origin v0.3.0
@@ -119,9 +120,61 @@ jobs:
             desktop/dist/*.AppImage
             desktop/dist/*.deb
 
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            viz-frontend/package-lock.json
+            desktop/package-lock.json
+
+      - name: Install the visualizer and the desktop app
+        run: |
+          npm ci --prefix viz-frontend
+          npm ci --prefix desktop
+
+      # One installer per chip (built separately, so there's no combined
+      # 300 MB installer). Not code-signed yet: Windows SmartScreen asks
+      # "Run anyway" on first install.
+      - name: Build the Windows installers
+        working-directory: desktop
+        run: |
+          npm run web:build
+          npx electron-builder --win nsis --x64 --publish never
+          npx electron-builder --win nsis --arm64 --publish never
+
+      # CI machines have no sound card: add a virtual one so loopback capture
+      # can be tested. If that fails, the smoke test checks everything else.
+      - name: Add a virtual audio device
+        id: audio
+        continue-on-error: true
+        uses: LABSN/sound-ci-helpers@v1
+
+      # Runs the x64 build: test beat through Windows' media player, reported
+      # to Windows' media controls as "Titanium", the way Spotify does.
+      - name: Smoke-test the Windows app
+        shell: pwsh
+        env:
+          HAS_AUDIO: ${{ steps.audio.outcome == 'success' }}
+        run: ./desktop/test/windows/ci-smoke.ps1 -Audio ($env:HAS_AUDIO -eq 'true')
+
+      - name: Keep the Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: VizJam-windows
+          path: desktop/dist/*.exe
+
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [mac, linux]
+    needs: [mac, linux, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

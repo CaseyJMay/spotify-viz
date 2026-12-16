@@ -13,7 +13,7 @@ interface Transport {
 interface NowPlayingProps {
   song: Song;
   showTrack: boolean;
-  /** Where the track info comes from, for the small live label. */
+  /** Where the track info comes from ("Spotify"), for the small live label. */
   sourceLabel: string;
   transport: Transport | null;
   chromeVisible: boolean;
@@ -156,8 +156,14 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
               <span className="np-rule" aria-hidden="true" />
               <div className="np-text">
                 <div className={"np-live" + (playing ? "" : " np-live--paused")}>
+                  <span className="np-live__eq" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span className="np-live__state">{playing ? "Now playing" : "Paused"}</span>
                   <span className="np-live__dot" aria-hidden="true" />
-                  {playing ? sourceLabel : "Paused"}
+                  <span className="np-live__source">{sourceLabel}</span>
                 </div>
                 <h1 className="np-title" title={song.title}>{song.title}</h1>
                 {subtitle && (
@@ -190,8 +196,8 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
           </div>
 
           {hasProgress && (
-            <div className="np-progress">
-              {duration > 0 && <span className="np-chrome">{formatTime(song.progress * duration)}</span>}
+            <div className={"np-progress" + (playing ? "" : " np-progress--paused")}>
+              {duration > 0 && <span className="np-progress__time np-chrome">{formatTime(song.progress * duration)}</span>}
               <div
                 className="np-progress__track"
                 role="progressbar"
@@ -201,8 +207,13 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
                 aria-valuenow={Math.round(song.progress * 100)}
               >
                 <div className="np-progress__fill" style={{ transform: `scaleX(${Math.min(1, song.progress)})` }} />
+                <div className="np-progress__head" style={{ left: `${Math.min(100, song.progress * 100)}%` }} />
               </div>
-              {duration > 0 && <span className="np-chrome">{formatTime(duration)}</span>}
+              {duration > 0 && (
+                <span className="np-progress__time np-progress__time--end np-chrome">
+                  -{formatTime(Math.max(0, duration - song.progress * duration))}
+                </span>
+              )}
             </div>
           )}
         </footer>

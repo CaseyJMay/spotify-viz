@@ -1,7 +1,8 @@
-# VizJam for Mac and Linux
+# VizJam for Mac, Windows and Linux
 
 The VizJam visualizer as a desktop app. Nobody shares a tab and nothing reads the screen.
-Linux specifics are in [VizJam for Linux](#vizjam-for-linux) below; the rest applies to both.
+Windows and Linux specifics are in [VizJam for Windows](#vizjam-for-windows) and
+[VizJam for Linux](#vizjam-for-linux) below; the rest applies to all three.
 
 - **Audio:** Electron answers the page's `getDisplayMedia()` with the Mac's own audio
   (loopback), so the visualizer's Web Audio code runs unchanged.
@@ -21,8 +22,8 @@ Linux specifics are in [VizJam for Linux](#vizjam-for-linux) below; the rest app
   first-run screen in `src/components/`. Accent colours follow the album art.
 
 The page detects the app through `window.vizjam` (see `preload.cjs` and
-`viz-frontend/src/native/bridge.ts`). In a normal browser that's missing, and vizjam.app
-behaves as before, except that Mac visitors also see a "get VizJam for Mac" link.
+`viz-frontend/src/native/bridge.ts`). vizjam.app itself is now a download page
+(`viz-frontend/site/`), not the visualizer.
 
 ## Develop
 
@@ -97,9 +98,10 @@ permissions once more.
 
 ## Releasing
 
-`.github/workflows/release.yml` builds both DMGs (on macOS) and the Linux AppImages and
-`.deb`s for x64 and arm64 (on Ubuntu), then publishes one release with all of them when you
-push a tag that matches `version` in `package.json`:
+`.github/workflows/release.yml` builds both DMGs (on macOS), the Windows installers for x64
+and arm64 (on Windows) and the Linux AppImages and `.deb`s for x64 and arm64 (on Ubuntu),
+smoke-tests the x64 Windows and Linux builds, then publishes one release with all of them
+when you push a tag that matches `version` in `package.json`:
 
 ```bash
 git tag v0.4.0 && git push origin v0.4.0
@@ -118,7 +120,30 @@ that certificate.
   Recording when the audio comes from the tap.
 - Fun Mode's GIFs (24 MB) ship in the app. Several show celebrities or trademarked
   characters; swap them out before sharing widely.
-- No Windows build yet.
+- Windows builds aren't code-signed, so SmartScreen asks "Run anyway" on first install.
+  A code-signing certificate (or Azure Trusted Signing) removes that.
+
+## VizJam for Windows
+
+Same app, same page; the parts that differ:
+
+- **Audio:** the same loopback as the Mac (Windows supports it natively). No permission
+  prompt.
+- **Track info + album art:** from Windows' media controls (the ones the volume flyout and
+  lock screen show), which Spotify reports to with its artwork. `windows/media.ps1` is a
+  small Windows PowerShell helper that stays running and answers one line of JSON per
+  request (`spotify-windows.cjs`). It prefers Spotify's own session, then whatever
+  Windows calls current (e.g. a browser playing the Spotify web player). Play/pause/next go
+  back the same way.
+- **Tray:** closing the window keeps VizJam in the system tray. "Open at Login" starts it
+  hidden there.
+- **Install:** a one-click NSIS installer per chip (`VizJam-<version>-x64.exe`,
+  `-arm64.exe`), installed for the current user (no admin). `npm run dist:win` builds both;
+  cross-building from a Mac works.
+- **Tests:** `test/windows/ci-smoke.ps1` runs in the release workflow: a stand-in "Spotify"
+  plays the test beat through Windows' media player and reports it as "Titanium".
+- Artwork comes from the media controls' thumbnail, which is smaller than Spotify's own
+  (often 300 px).
 
 ## VizJam for Linux
 

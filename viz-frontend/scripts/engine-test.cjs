@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const { MusicEngine } = require("/tmp/vizjam-regression/audio/engine.js");
 const { analyzePcm } = require("/tmp/vizjam-regression/audio/offline.js");
-const { createFunDirectorState, updateFunDirector, SUSTAIN_BARS } = require("/tmp/vizjam-regression/funMode/director.js");
+const { createFunDirectorState, updateFunDirector, SUSTAIN_BARS, SUSTAIN_MAX } = require("/tmp/vizjam-regression/funMode/director.js");
 
 const RATE = 44100;
 
@@ -334,7 +334,7 @@ function shape(track, points) {
 
   // An EDM-style drop: the build strips out the bass and drums under a riser;
   // the drop is the bass landing. Nothing during the build, the drop as the
-  // bass lands, then a fresh animation every 2 bars until the track ends.
+  // bass lands, then a fresh animation every bar, up to 16.
   // An early drop: an 8 s intro with no beat or bass, then everything lands.
   // That counts (the bass beats anything earlier in the song by far), but a
   // song whose beat starts right away has nothing to fire on.
@@ -385,8 +385,9 @@ function shape(track, points) {
     const bar = (4 * 60000) / 124;
     const edm = direct(makeTrack({ bpm: 124, seconds: 70, drumsOff: [20, 37], bassOff: [20, 37], riser: [27, 37] }));
     const list = edm.moments.map((m) => m.reason + "@" + (m.at / 1000).toFixed(2)).join(" ");
-    // 33 s of drop at 2 bars (3.87 s) a GIF: the drop plus 8 follow-ups.
-    assert.equal(edm.moments.length, 9, `EDM drop: ${list}`);
+    // 33 s of steady drop at a bar (1.94 s) a GIF: the drop plus follow-ups in
+    // 4-bar phrases, capped at 16 in all.
+    assert.equal(edm.moments.length, SUSTAIN_MAX, `EDM drop: ${list}`);
     const [first, ...rest] = edm.moments;
     // The bass returns on the downbeat at 37.02 s.
     assert.ok(first.reason === "drop" && first.t >= 37000 && first.t < 37400, `EDM drop lands: ${list}`);
@@ -404,7 +405,10 @@ function shape(track, points) {
   // band at once): one moment, right on the break.
   const swell = (drums) =>
     direct(shape(makeTrack({ bpm: 96, seconds: 50, drums, seed: 11 }), [[0, 0.25], [20, 0.25], [34, 0.45], [34.001, 1], [50, 1]]));
-  for (const [label, drums] of [["band", true], ["orchestral (no drums)", false]]) {
+  // Without drums there's no steady groove, so the song-type gate keeps
+  // the whole song quiet: in training, mellow songs' swells were misfires.
+  assert.equal(swell(false).moments.length, 0, "an orchestral swell (no groove) makes no moments");
+  for (const [label, drums] of [["band", true]]) {
     const song = swell(drums);
     assert.equal(song.moments.length, 1, `${label} swell moments: ${song.moments.map((m) => m.reason + "@" + (m.t / 1000).toFixed(2))}`);
     const release = song.moments[0];
@@ -489,6 +493,43 @@ function shape(track, points) {
     }
   }
   report.push(`slow frame rates: right tempo with catch-up at ${cases.join(", ")}`);
+}
+
+// Whole-song training takes: record a song the way the training dock does,
+// export it, load it back and score it. The drop marked at 28 s is a hit and
+// nothing else fires, so the score shows no misfires.
+{
+  const { TakeRecorder, takeToJson, TAKE_SAMPLE_RATE } = require("/tmp/vizjam-regression/funMode/songTake.js");
+  const { loadTake, replay, score } = require("./song-eval.cjs");
+  const track = makeTrack({ bpm: 124, seconds: 44, drumsOff: [16, 28], bassOff: [16, 28] });
+  const song = { title: "Test Drop", artists: "Synth", durationS: 44 };
+  const take = new TakeRecorder(0, song, 0);
+  // Audio arrives in 4096-sample chunks, frames from the band analysis.
+  for (let i = 0; i + 4096 <= track.samples.length; i += 4096) {
+    take.addAudio(track.samples.subarray(i, i + 4096), RATE, ((i + 4096) / RATE) * 1000);
+  }
+  for (const frame of analyzePcm(track.samples, RATE, { jitterMs: 2, seed: 5 })) take.addFrame(frame.time, frame.bands, null);
+  take.mark(28300, "wait-for-it.webp");
+  assert.ok(take.isComplete(43000), "a take heard start to finish is complete");
+  assert.ok(!new TakeRecorder(0, song, 9000).isComplete(43000), "a take that started 9 s in is not");
+  const broken = new TakeRecorder(0, song, 0);
+  broken.broken = true;
+  assert.ok(!broken.isComplete(43000), "a take with a jump in it is not");
+  const finished = take.finish("test", 43000);
+  const file = require("path").join(require("os").tmpdir(), "vizjam-song-test.json");
+  const writeAndScore = async () => {
+    require("fs").writeFileSync(file, await takeToJson(finished));
+    const loaded = loadTake(file);
+    const seconds = (Buffer.from(loaded.audioWav, "base64").length - 44) / 2 / TAKE_SAMPLE_RATE;
+    assert.ok(Math.abs(seconds - 44) < 0.2, `take audio is ${seconds.toFixed(2)} s`);
+    assert.equal(loaded.times.length, finished.frameTimes.length);
+    const mods = { eng: require("/tmp/vizjam-regression/audio/engine.js"), dir: require("/tmp/vizjam-regression/funMode/director.js") };
+    const r = score(loaded, replay(loaded, mods));
+    assert.ok(r.hits === 1 && r.misfires === 0 && r.missed === 0, `take scored ${JSON.stringify(r)}`);
+    console.log(`  song take: ${loaded.times.length} frames, ${seconds.toFixed(1)} s of audio; drop hit ${Math.round(r.lagMs[0])} ms from the mark, no misfires`);
+  };
+  report.push("song takes: round trip checked below");
+  module.exports.pending = writeAndScore();
 }
 
 console.log("Music engine tests passed.\n  " + report.join("\n  "));

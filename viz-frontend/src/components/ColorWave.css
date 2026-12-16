@@ -1,0 +1,38 @@
+/* Color wave layers: over the canvases (z 0-1), under Fun Mode (700) and the
+   track card (1000). Each sits directly in the page's stacking context so
+   the filters and blend modes see the scene beneath. */
+.color-wave-grey,
+.color-wave-prism {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The black-and-white base. A rave (Fun Mode) is all about colour: the grey
+   steps aside while it's on. */
+.color-wave-grey {
+  z-index: 600;
+  /* Slightly dimmed: in grey, the aura's glow on each hit reads as white. */
+  backdrop-filter: grayscale(1) brightness(0.93);
+  -webkit-backdrop-filter: grayscale(1) brightness(0.93);
+  opacity: calc(1 - var(--rave, 0));
+  transition: opacity 400ms ease;
+}
+
+/* Original colours: inside the bloom, the scene's own colours pushed further. */
+.color-wave-vivid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 601;
+  backdrop-filter: saturate(1.7);
+  -webkit-backdrop-filter: saturate(1.7);
+  opacity: 0;
+}
+
+/* Prism: colour laid over the grey picture, keeping its light and shade. */
+.color-wave-prism {
+  z-index: 601;
+  mix-blend-mode: color;
+  opacity: 0;
+}

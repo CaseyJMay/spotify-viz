@@ -75,9 +75,34 @@
   opacity: 0.85;
 }
 .np-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 2px 0; }
-.np-live { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ag-ink-3); }
-.np-live__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ag-live); box-shadow: 0 0 10px var(--ag-live); animation: np-pulse 2.4s ease-in-out infinite; }
-.np-live--paused .np-live__dot { background: var(--ag-ink-4); box-shadow: none; animation: none; }
+/* "Now playing · Spotify": a tiny equalizer, then quiet small caps. */
+.np-live {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ag-ink-3);
+}
+.np-live__state { color: var(--ag-ink-2); }
+.np-live__source { color: var(--ag-ink-3); }
+.np-live__dot { width: 3px; height: 3px; border-radius: 50%; background: var(--ag-ink-4); }
+.np-live__eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 12px; height: 10px; margin-right: 1px; }
+.np-live__eq i {
+  flex: 1;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--ag-live);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ag-live) 60%, transparent);
+  transform-origin: bottom;
+  animation: np-eq 1.1s ease-in-out infinite;
+}
+.np-live__eq i:nth-child(2) { animation-duration: 0.83s; animation-delay: -0.4s; }
+.np-live__eq i:nth-child(3) { animation-duration: 0.97s; animation-delay: -0.7s; }
+.np-live--paused .np-live__eq i { animation: none; transform: scaleY(0.3); background: var(--ag-ink-4); box-shadow: none; transition: transform 500ms var(--ag-ease); }
+.np-live--paused .np-live__state { color: var(--ag-ink-3); }
 .np-title {
   margin: 0;
   padding-bottom: 2px;
@@ -107,22 +132,49 @@
 .np-transport svg { width: 20px; height: 20px; }
 
 /* ---------- progress ---------- */
-.np-progress { display: flex; align-items: center; gap: 16px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ag-ink-3); }
-.np-progress > span { min-width: 34px; }
-.np-progress > span:last-child { text-align: right; }
-.np-progress__track { position: relative; flex: 1; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.12); }
+.np-progress { display: flex; align-items: center; gap: 18px; font-size: 11.5px; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; color: var(--ag-ink-3); }
+.np-progress__time { min-width: 38px; }
+.np-progress__time--end { text-align: right; color: var(--ag-ink-4); }
+/* A hairline that fades in and out at its ends, so it sits in the scene
+   rather than across it. */
+.np-progress__track {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to right, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.14) 12%, rgba(255, 255, 255, 0.14) 88%, rgba(255, 255, 255, 0.04));
+}
+/* The played part: the album's colour rising into white light at the head. */
 .np-progress__fill {
   position: absolute;
   inset: 0;
   border-radius: 1px;
-  background: var(--ag-ink);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--ag-accent) 80%, transparent);
+  background: linear-gradient(to right, color-mix(in srgb, var(--ag-accent) 35%, transparent), var(--ag-accent) 70%, var(--ag-ink));
   transform-origin: left center;
   transition: transform 1s linear;
 }
+/* The playhead: a small point of light with a soft halo in the album's colour. */
+.np-progress__head {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--ag-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-accent) 22%, transparent), 0 0 14px 2px color-mix(in srgb, var(--ag-accent) 85%, transparent);
+  transition: left 1s linear, opacity 600ms var(--ag-ease), transform 600ms var(--ag-ease);
+  animation: np-head 2.6s ease-in-out infinite;
+}
+.np-progress--paused .np-progress__head { animation: none; opacity: 0.6; transform: scale(0.8); }
 
 @keyframes np-track-in { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
-@keyframes np-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes np-eq { 0%, 100% { transform: scaleY(0.35); } 50% { transform: scaleY(1); } }
+@keyframes np-head { 0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-accent) 22%, transparent), 0 0 14px 2px color-mix(in srgb, var(--ag-accent) 85%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ag-accent) 14%, transparent), 0 0 20px 4px color-mix(in srgb, var(--ag-accent) 70%, transparent); } }
+@media (prefers-reduced-motion: reduce) {
+  .np-live__eq i, .np-progress__head { animation: none; }
+  .np-live__eq i { transform: scaleY(0.7); }
+}
 
 @media (max-width: 640px) {
   .np-top { height: 64px; padding: 0 14px 0 18px; }

@@ -6,9 +6,10 @@
 // bursts into its peak (the engine's "climax"). That makes it rare: usually
 // once or twice a song, never closer than the engine's climax gap.
 //
-// A drop doesn't end at its first beat, though. After one, while the bass
-// keeps going, a fresh animation takes over every 2 bars, on the downbeat, for
-// up to 32 bars (as marked in Fun Mode training).
+// A drop doesn't end at its first beat, though. After one, a fresh animation
+// takes over on every bar's downbeat, in 4-bar phrases: at each phrase's end
+// the run goes on only while the drop's energy holds, so runs come out 4, 8,
+// 12 or 16 bars long (as marked in whole-song Fun Mode training).
 import type { MusicState, SectionKind } from "../audio/engine";
 import type { FunAssetKind } from "./assets";
 
@@ -21,7 +22,7 @@ export interface FunMoment {
   holdMs: number;
   /** One beat in ms (0 when unknown), so the view can move in time. */
   beatMs: number;
-  /** "sustain": a follow-up every 4 bars while a drop keeps going. */
+  /** "sustain": a follow-up every bar while a drop keeps going. */
   reason: "drop" | "release" | "sustain";
   tempoBpm: number;
   bassLevel: number;
@@ -48,7 +49,15 @@ export interface FunDirectorState {
   songEpoch: number;
   lastMomentAt: number;
   /** A drop being sustained: when its last animation landed and how many so far. */
-  run: { lastAt: number; count: number; climaxAt: number } | null;
+  run: {
+    lastAt: number;
+    count: number;
+    climaxAt: number;
+    /** Mean intensity of each bar so far, and the running sum for this one. */
+    bars: number[];
+    sum: number;
+    frames: number;
+  } | null;
   tempoBpm: number;
   telemetry: FunDirectorTelemetry;
 }
@@ -56,11 +65,11 @@ export interface FunDirectorState {
 /** Nothing in the first moments after Fun Mode is turned on. */
 const WARMUP_MS = 3500;
 /**
- * A sustained drop: a fresh animation every 2 bars for as long as the drop
- * lasts, up to 32 bars. (In training, people changed GIFs every ~3 s through
- * drops lasting 20-60 s.)
+ * A sustained drop: a fresh animation every bar, in 4-bar phrases, up to 16.
+ * In whole-song training, dance drops got one GIF per bar in runs of exactly
+ * 8 or 16, ending where the energy fell at a phrase's end.
  */
-export const SUSTAIN_BARS = 2;
+export const SUSTAIN_BARS = 1;
 export const SUSTAIN_MAX = 16;
 /** Tunable by the training replay; the app never changes it. */
 export const DIRECTOR_TUNING = {
@@ -68,6 +77,10 @@ export const DIRECTOR_TUNING = {
   sustainMax: SUSTAIN_MAX,
   /** A run ends when the bass has been gone this many bars. */
   sustainEndBars: 1.5,
+  /** Runs are judged at phrase ends: every this-many animations. */
+  phraseBars: 4,
+  /** ...and go on only if the last 2 bars averaged at least this intensity (0-1). */
+  phraseKeep: 0.6,
 };
 /** Plan each follow-up this long before its downbeat, so it can land on it. */
 const SUSTAIN_LEAD_MS = 600;
@@ -140,14 +153,27 @@ export function updateFunDirector(
   // A run ends with silence, or when the engine forgets its climax.
   if (music.silent || (state.run && section.lastClimaxAt !== state.run.climaxAt)) state.run = null;
 
-  // Sustaining a drop: the next animation every 2 bars, while the bass holds.
+  // Sustaining a drop: the next animation every bar, while the bass holds;
+  // at each phrase's end, only while the energy holds too.
   if (state.run && !section.climax) {
     const bar = barLength(music);
-    if (section.bassGapMs > DIRECTOR_TUNING.sustainEndBars * bar || state.run.count >= DIRECTOR_TUNING.sustainMax) {
+    const run = state.run;
+    run.sum += section.intensity;
+    run.frames += 1;
+    if (section.bassGapMs > DIRECTOR_TUNING.sustainEndBars * bar || run.count >= DIRECTOR_TUNING.sustainMax) {
       state.run = null;
-    } else if (now >= state.run.lastAt + DIRECTOR_TUNING.sustainBars * bar - SUSTAIN_LEAD_MS) {
-      const at = retargetToDownbeat(music, state.run.lastAt + DIRECTOR_TUNING.sustainBars * bar, now);
-      state.run = { ...state.run, lastAt: at, count: state.run.count + 1 };
+    } else if (now >= run.lastAt + DIRECTOR_TUNING.sustainBars * bar - SUSTAIN_LEAD_MS) {
+      const bars = [...run.bars, run.frames > 0 ? run.sum / run.frames : 0];
+      if (run.count % DIRECTOR_TUNING.phraseBars === 0) {
+        const recent = bars.slice(-2);
+        const held = recent.reduce((a, b) => a + b, 0) / recent.length;
+        if (held < DIRECTOR_TUNING.phraseKeep) {
+          state.run = null;
+          return null;
+        }
+      }
+      const at = retargetToDownbeat(music, run.lastAt + DIRECTOR_TUNING.sustainBars * bar, now);
+      state.run = { ...run, lastAt: at, count: run.count + 1, bars, sum: 0, frames: 0 };
       state.lastMomentAt = at;
       return {
         kind: "bass",
@@ -177,12 +203,12 @@ export function updateFunDirector(
     section.kind === "build";
   const bar = barLength(music);
   const beatMs = beat.locked && beat.bpm > 0 ? bar / 4 : 0;
-  // A drop is sustained: this one stays until the next takes over, 2 bars on.
+  // A drop is sustained: this one stays until the next takes over, a bar on.
   // A release stays for about two bars (3-5 s).
   const holdMs = drop ? DIRECTOR_TUNING.sustainBars * bar : beatMs > 0 ? clamp(8 * beatMs, 3000, 5200) : 4000;
   const at = now;
   state.lastMomentAt = now;
-  state.run = drop ? { lastAt: at, count: 1, climaxAt: section.lastClimaxAt } : null;
+  state.run = drop ? { lastAt: at, count: 1, climaxAt: section.lastClimaxAt, bars: [], sum: 0, frames: 0 } : null;
   return {
     // The drop itself gets a big reaction; the follow-ups move to the bass.
     kind: "high-energy",

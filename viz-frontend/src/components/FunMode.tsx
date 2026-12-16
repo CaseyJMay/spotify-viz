@@ -296,6 +296,7 @@ export const FunMode: React.FC<FunModeProps> = ({ enabled, onObservation }) => {
       if (onObservation) {
         onObservation({
           at: now,
+          songEpoch: music.songEpoch,
           bands: music.input.slice(),
           moment,
           tempoBpm: telemetry.tempoBpm,

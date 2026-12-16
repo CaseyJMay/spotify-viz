@@ -33,6 +33,8 @@ export interface Config {
   bassThump: boolean;
   /** Show the artwork as the label of a spinning record. */
   vinyl: boolean;
+  /** Black and white, with waves of colour on the big beats. */
+  colorWave: "off" | "restore" | "prism";
   visualizer: string; // Visualizer ID (e.g., "radialBars", "lineWave", "fluidShapes")
   background: string;
 }

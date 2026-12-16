@@ -107,6 +107,15 @@ export interface SectionState {
   bassPresent: boolean;
   /** How long the sub-bass has been away, in ms (0 while it plays). */
   bassGapMs: number;
+  /**
+   * How steady a groove this song has had so far, 0..1: the beat tracker's
+   * confidence, averaged over the song (most weight on the last ~30 s).
+   * Dance, rap and pop sit near 0.9; lofi, acoustic and mellow songs well
+   * under 0.7.
+   */
+  groove: number;
+  /** Whether big moments (climaxes) can fire in this song: its groove is steady enough. */
+  armed: boolean;
 }
 
 /**
@@ -159,6 +168,25 @@ export const ENGINE_TUNING = {
   biggerDropGapMs: 3000,
   biggerDropDb: 6,
   biggerDropMinMs: 4000,
+  /**
+   * The song-type gate, the way DJ software only allows build/drop labels on
+   * "high energy" tracks. Climaxes fire only while the song's groove (its
+   * average beat confidence) is at least this. In whole-song training, every
+   * misfire in a mellow song (lofi, acoustic, indie) came with a groove of
+   * 0.21-0.68, and dance and rap drops with 0.7-0.9. With gateMode 1, 0.7
+   * scored best (precision 21% -> 43%, misfires 30 -> 9 an hour, no wanted
+   * moments lost). 0 turns the gate off.
+   */
+  gateGroove: 0.7,
+  /** How quickly the groove average follows the song (time constant, ms). */
+  gateTauMs: 30000,
+  /**
+   * 0: the gate follows the running average. 1: it holds the song's best
+   * groove so far, so a long breakdown can't disarm the drop that ends it.
+   * 2: the average only moves while the bass is playing (same idea).
+   */
+  gateMode: 1,
+
 };
 
 export type ClimaxKind = "bass" | "drop" | "release";
@@ -371,6 +399,7 @@ export class MusicEngine {
   // loudest slow level marks the song's current peak.
   private peakHold = 0;
   private climaxFast = 0;
+
   private climaxSlow = 0;
   private climaxLoudest = 0;
   /** Recent fast-envelope readings, to tell a sudden jump from a slow rise. */
@@ -391,6 +420,10 @@ export class MusicEngine {
   private bassSamples: Array<{ at: number; db: number }> = [];
   private bassReturnUntil = 0;
   private bassReturnFloor = -120;
+  /** The song's groove average (see SectionState.groove), as a weighted sum. */
+  private grooveSum = 0;
+  private grooveWeight = 0;
+  private grooveBest = 0;
   /** How long the bass had been away when the current return started. */
   private bassReturnGap = 0;
   /** The bass level when the last climax fired. */
@@ -432,7 +465,7 @@ export class MusicEngine {
     ring: { fired: false, level: 0, downbeat: false },
     low: 0,
     breath: 0,
-    section: { kind: "silent", since: 0, intensity: 0, trend: 0, climax: false, climaxStrength: 0, lastClimaxAt: -Infinity, tension: 0, climaxKind: null, bassPresent: false, bassGapMs: 0 },
+    section: { kind: "silent", since: 0, intensity: 0, trend: 0, climax: false, climaxStrength: 0, lastClimaxAt: -Infinity, tension: 0, climaxKind: null, bassPresent: false, bassGapMs: 0, groove: 0, armed: false },
   };
   private recentKickStrengths: number[] = [];
   /** Share of recent beats that carried a kick (so missed ones can be filled in). */
@@ -592,8 +625,12 @@ export class MusicEngine {
     this.soundSince = -1;
     this.bassReturnUntil = 0;
     this.bassReturnFloor = -120;
-    Object.assign(this.state.section, { tension: 0, lastClimaxAt: -Infinity, bassPresent: false, bassGapMs: 0 });
+    Object.assign(this.state.section, { tension: 0, lastClimaxAt: -Infinity, bassPresent: false, bassGapMs: 0, groove: 0, armed: false });
     Object.assign(this.state.beat, { bpm: 0, confidence: 0, locked: false, pulse: 0, nextAt: Infinity });
+    this.grooveSum = 0;
+    this.grooveWeight = 0;
+    this.grooveBest = 0;
+
   }
 
   /**
@@ -938,6 +975,7 @@ export class MusicEngine {
       this.long += (level - this.long) * follow(dt, Math.min(15000, heard));
       this.climaxFast += (this.peakHold - this.climaxFast) * follow(dt, 80);
       this.climaxSlow += (this.peakHold - this.climaxSlow) * follow(dt, Math.min(3000, heard));
+
       // The loudest recent passage, sinking ~1 dB per 5 s once the song calms.
       this.loudest = Math.max(this.medium, this.loudest - dt / 5000);
     }
@@ -996,6 +1034,7 @@ export class MusicEngine {
    * second to the song's peak or beyond.
    */
   private updateClimax(now: number, dt: number, settled: boolean): void {
+    this.updateGroove(dt);
     const section = this.state.section;
     section.climax = false;
     const bassReturned = this.updateBass(now, dt, settled);
@@ -1145,8 +1184,31 @@ export class MusicEngine {
     return levels[Math.floor(levels.length / 2)];
   }
 
+  /** Keep the song's groove average and whether that arms its climaxes. */
+  private updateGroove(dt: number): void {
+    const section = this.state.section;
+    const mode = ENGINE_TUNING.gateMode;
+    if (!this.state.silent && (mode !== 2 || section.bassPresent)) {
+      const keep = Math.exp(-dt / ENGINE_TUNING.gateTauMs);
+      this.grooveSum = this.grooveSum * keep + this.state.beat.confidence * (1 - keep);
+      this.grooveWeight = this.grooveWeight * keep + (1 - keep);
+    }
+    const average = this.grooveWeight > 0 ? this.grooveSum / this.grooveWeight : 0;
+    // Hold the best only once the average has had ~10 s to settle.
+    if (mode === 1) this.grooveBest = this.grooveWeight > 0.28 ? Math.max(this.grooveBest, average) : 0;
+    section.groove = mode === 1 ? this.grooveBest : average;
+    // Too early to judge (under ~10 s of sound): leave it to the early-drop
+    // rule, which already demands bass far bigger than anything before it.
+    const judged = this.grooveWeight > 0.28;
+    section.armed = !judged || section.groove >= ENGINE_TUNING.gateGroove;
+  }
+
   private fireClimax(now: number, strength: number, kind: ClimaxKind, override = false): void {
     const section = this.state.section;
+    // Songs without a steady groove (lofi, acoustic, ballads) get no big
+    // moments. In whole-song training their swells and bass entries looked
+    // just like the moments wanted in dance songs, and were all unwanted.
+    if (!section.armed) return;
     if (!override && now - section.lastClimaxAt < ENGINE_TUNING.climaxGapMs) return;
     this.climaxBass = this.bassFast;
     section.climax = true;

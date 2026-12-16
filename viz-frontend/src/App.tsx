@@ -13,7 +13,7 @@ import {
   useFunModeLab,
   useNativeTrack,
 } from "./hooks";
-import { AudioCapturePrompt, FunMode, FunModeLab, NowPlaying, SettingsSheet } from "./components";
+import { AudioCapturePrompt, ColorWave, FunMode, FunModeLab, NowPlaying, SettingsSheet } from "./components";
 import { luminous, visualName } from "./components/labels";
 import { getBridge } from "./native/bridge";
 import { drawVisualizer } from "./canvas";
@@ -31,6 +31,7 @@ function loadConfig(): Config {
     ripples: false,
     bassThump: false,
     vinyl: true,
+    colorWave: "off",
     visualizer: DEFAULT_VISUALIZER,
     background: DEFAULT_BACKGROUND,
   };
@@ -40,6 +41,7 @@ function loadConfig(): Config {
       ripples: typeof saved.ripples === "boolean" ? saved.ripples : defaults.ripples,
       bassThump: typeof saved.bassThump === "boolean" ? saved.bassThump : defaults.bassThump,
       vinyl: typeof saved.vinyl === "boolean" ? saved.vinyl : defaults.vinyl,
+      colorWave: saved.colorWave === "restore" || saved.colorWave === "prism" ? saved.colorWave : defaults.colorWave,
       visualizer:
         saved.visualizer && saved.visualizer in VISUALIZERS ? saved.visualizer : defaults.visualizer,
       background:
@@ -416,7 +418,7 @@ const App: React.FC = () => {
       <NowPlaying
         song={song}
         showTrack={metadataAvailable}
-        sourceLabel="Live from Spotify"
+        sourceLabel="Spotify"
         transport={
           native.available || (spotifyData.available && !screenMetadata.available)
             ? {
@@ -447,6 +449,7 @@ const App: React.FC = () => {
       />
       <canvas ref={canvasRef} className="viz-canvas" style={{ display: "block" }} />
       <canvas ref={recordRef} className="viz-record" aria-hidden="true" />
+      <ColorWave mode={config.colorWave} getColors={() => gradientColorsRef.current} />
       {native.available && <div className="desktop-drag-region" aria-hidden="true" />}
       <FunMode
         enabled={funModeEnabled}

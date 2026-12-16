@@ -29,6 +29,21 @@
         "design"
       ],
       "port": 4321
+    },
+    {
+      "name": "vizjam-site",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "viz-frontend",
+        "run",
+        "site:dev",
+        "--",
+        "--port",
+        "3001",
+        "--strictPort"
+      ],
+      "port": 3001
     }
   ]
 }

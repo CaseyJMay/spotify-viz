@@ -2,9 +2,14 @@
 // commands, using Spotify's built-in AppleScript support. macOS asks the user
 // once ("VizJam wants access to control Spotify").
 //
-// On Linux the same API comes from spotify-linux.cjs, which uses MPRIS.
+// On Linux the same API comes from spotify-linux.cjs, which uses MPRIS; on
+// Windows from spotify-windows.cjs, which uses Windows' media controls.
 if (process.platform === "linux") {
   module.exports = require("./spotify-linux.cjs");
+  return;
+}
+if (process.platform === "win32") {
+  module.exports = require("./spotify-windows.cjs");
   return;
 }
 const { execFile } = require("node:child_process");

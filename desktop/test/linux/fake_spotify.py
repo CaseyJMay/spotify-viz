@@ -13,6 +13,9 @@ TRACKS = [
     ("spotify:track:1", "Titanium", ["David Guetta", "Sia"], "Nothing but the Beat", 245000000),
     ("spotify:track:2", "Summers Up", ["Test Artist"], "Test Album", 201000000),
 ]
+# FAKE_LENGTH_S: give every track this length (short songs for whole-song tests).
+if os.environ.get("FAKE_LENGTH_S"):
+    TRACKS = [(t[0], t[1], t[2], t[3], int(float(os.environ["FAKE_LENGTH_S"]) * 1e6)) for t in TRACKS]
 # FAKE_BUS_NAME / FAKE_IDENTITY / FAKE_ART / FAKE_TRACKID_PREFIX stand in for
 # other players: e.g. a browser playing the Spotify web player.
 ART = os.environ.get("FAKE_ART", "https://i.scdn.co/image/ab67616d0000b273bdf4f2f0e19c1c1f2b6c5a8e")

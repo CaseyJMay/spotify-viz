@@ -48,15 +48,16 @@ async function checkForUpdate() {
   };
 }
 
-// Mac: the DMG for this chip. Linux: the same format this copy was installed
-// from (AppImage or .deb), for this architecture.
+// Mac: the DMG for this chip. Windows: the installer for this chip. Linux:
+// the same format this copy was installed from (AppImage or .deb), for this
+// architecture.
 function linuxFormat() {
   if (process.env.APPIMAGE) return ".AppImage";
   if (process.execPath.startsWith("/opt/")) return ".deb";
   return ".AppImage";
 }
 function pickAsset(assets, platform = process.platform, arch = process.arch) {
-  const ext = platform === "linux" ? linuxFormat() : ".dmg";
+  const ext = platform === "linux" ? linuxFormat() : platform === "win32" ? ".exe" : ".dmg";
   const archNames = arch === "arm64" ? ["arm64", "aarch64"] : ["x64", "x86_64", "amd64"];
   const ofType = assets.filter((a) => a.name.endsWith(ext));
   return ofType.find((a) => archNames.some((n) => a.name.includes(n))) || (platform === "linux" ? null : ofType[0]) || null;
@@ -64,6 +65,7 @@ function pickAsset(assets, platform = process.platform, arch = process.arch) {
 
 /** One line on how to install a downloaded update. */
 function installHint(platform = process.platform) {
+  if (platform === "win32") return "Download the new installer and run it: it replaces this version.";
   if (platform !== "linux") return "Download the new version, then drag it into Applications to replace this one.";
   return linuxFormat() === ".deb"
     ? "Download the new package and open it to install the update."

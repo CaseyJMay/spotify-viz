@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { FunLabExample, FunLabRating, FunLabTrigger, FunModeLabController } from "../hooks/useFunModeLab";
 import type { CaptureStatus } from "../hooks/useAudioCapture";
+import type { SongTake } from "../funMode/songTake";
 import { FUN_ASSETS, type FunAsset } from "../funMode/assets";
 import { onMusicFrame } from "../audio/live";
 import { playFunGif } from "./FunMode";
@@ -130,6 +131,45 @@ const SavedMoment: React.FC<{ example: FunLabExample; onDelete: () => void }> = 
   );
 };
 
+function formatLength(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+const TakeConfirm: React.FC<{ take: SongTake; onAnswer: (allMarked: boolean) => void }> = ({ take, onAnswer }) => (
+  <div className="train-trigger train-take-confirm">
+    <span className="train-trigger-label">
+      Finished <em>{take.song.title}</em> · {take.marks.length === 0 ? "nothing marked" : `${take.marks.length} marked`}. Did you mark every
+      moment?
+    </span>
+    <div className="train-trigger-buttons">
+      <button type="button" className="train-chip is-primary" onClick={() => onAnswer(true)}>
+        {take.marks.length === 0 ? "Yes, none in this song" : "Yes, that’s all of them"}
+      </button>
+      <button type="button" className="train-chip" onClick={() => onAnswer(false)}>
+        Discard
+      </button>
+    </div>
+  </div>
+);
+
+const SavedTake: React.FC<{ take: SongTake; onDelete: () => void }> = ({ take, onDelete }) => (
+  <li className="train-saved train-saved-take">
+    <span className="train-saved-auto">song</span>
+    <div className="train-saved-body">
+      <div className="train-saved-title">
+        <strong>{take.song.title}</strong>
+        <span>
+          {take.song.artists} · {formatLength(take.durationMs)} · {take.marks.length} marked
+          {take.ratings.length ? ` · ${take.ratings.length} rated` : ""} ·{" "}
+          {take.confirmed === null ? "waiting for your answer" : take.exportedAt ? "exported" : "ready to export"}
+        </span>
+      </div>
+    </div>
+    <button type="button" className="train-text-button" onClick={onDelete} aria-label="Delete this song">Delete</button>
+  </li>
+);
+
 const TriggerPrompt: React.FC<{ trigger: FunLabTrigger; onRate: (rating: FunLabRating) => void }> = ({ trigger, onRate }) => (
   <div className={"train-trigger" + (trigger.rated ? " is-rated" : "")}>
     <span className="train-trigger-label">
@@ -157,6 +197,9 @@ export const FunModeLab: React.FC<FunModeLabProps> = ({ lab, captureStatus }) =>
   const [flashed, setFlashed] = useState<string | null>(null);
   const listening = captureStatus === "capturing" && lab.audioReady;
   const latestTrigger = lab.recentTriggers.find((trigger) => !trigger.rated) ?? null;
+  const awaitingTake = lab.takes.find((take) => take.confirmed === null) ?? null;
+  const confirmedTakes = lab.takes.filter((take) => take.confirmed);
+  const unexported = confirmedTakes.filter((take) => !take.exportedAt).length;
 
   const mark = (gif: string) => {
     if (!listening) return;
@@ -173,6 +216,9 @@ export const FunModeLab: React.FC<FunModeLabProps> = ({ lab, captureStatus }) =>
       if (index >= 0 && index < KEYED) {
         event.preventDefault();
         mark(GIFS[index].src);
+      } else if ((event.key === "z" || event.key === "Z" || event.key === "Backspace") && lab.undoable > 0) {
+        event.preventDefault();
+        void lab.undoMark();
       } else if (event.key === "Escape" && reviewOpen) {
         setReviewOpen(false);
       }
@@ -203,6 +249,30 @@ export const FunModeLab: React.FC<FunModeLabProps> = ({ lab, captureStatus }) =>
               </button>
             </div>
           </header>
+          <div className="train-review-songs">
+            <h3>
+              Whole songs <span>{confirmedTakes.length} confirmed</span>
+            </h3>
+            <button type="button" className="train-chip" disabled={!unexported} onClick={() => void lab.exportTakes()}>
+              Export {unexported ? `${unexported} new ` : ""}song{unexported === 1 ? "" : "s"} for Claude
+            </button>
+          </div>
+          {lab.takes.length === 0 ? (
+            <p className="train-empty">No whole songs yet. Start a song from the beginning with training open.</p>
+          ) : (
+            <ul>
+              {lab.takes.map((take) => (
+                <SavedTake
+                  key={take.id}
+                  take={take}
+                  onDelete={() => {
+                    if (window.confirm(`Delete the recording of “${take.song.title}”?`)) void lab.deleteTake(take.id);
+                  }}
+                />
+              ))}
+            </ul>
+          )}
+          <h3 className="train-review-subhead">Marked moments</h3>
           <p className="train-legend">
             <i className="is-energy" /> loudness <i className="is-tension" /> build-up <i className="is-mark" /> your mark{" "}
             <i className="is-auto" /> VizJam fired
@@ -254,8 +324,23 @@ export const FunModeLab: React.FC<FunModeLabProps> = ({ lab, captureStatus }) =>
         </header>
 
         <p className="train-hint">
-          Tap a GIF <strong>the moment</strong> the music deserves one, or press <kbd>1</kbd>–<kbd>{KEYED}</kbd>. Scroll for all {GIFS.length}.
-          The 20 seconds before it are saved.
+          Tap a GIF <strong>the moment</strong> the music deserves one, or press <kbd>1</kbd>–<kbd>{KEYED}</kbd>; <kbd>Z</kbd> undoes. Scroll for all {GIFS.length}.
+        </p>
+        <p className={"train-take" + (lab.recording ? " is-recording" : "")} aria-live="polite">
+          {lab.recording ? (
+            <>
+              <span className="train-take-dot" />
+              Recording the whole song: <strong>{lab.recording.title}</strong> · {formatLength(lab.recording.elapsedMs)} ·{" "}
+              {lab.recording.marks} marked
+              {lab.recording.marks > 0 && (
+                <button type="button" className="train-undo" onClick={() => void lab.undoMark()} title="Undo the last mark  Z">
+                  Undo last mark
+                </button>
+              )}
+            </>
+          ) : (
+            lab.takeNote ?? "Start a song from the beginning to record it whole. Mark every moment it deserves."
+          )}
         </p>
 
         <div className="train-gifs">
@@ -275,7 +360,12 @@ export const FunModeLab: React.FC<FunModeLabProps> = ({ lab, captureStatus }) =>
           ))}
         </div>
 
-        {latestTrigger && <TriggerPrompt trigger={latestTrigger} onRate={(rating) => lab.rateTrigger(latestTrigger, rating)} />}
+        {awaitingTake && <TakeConfirm take={awaitingTake} onAnswer={(allMarked) => void lab.confirmTake(awaitingTake.id, allMarked)} />}
+        {/* While a whole song records, there's nothing to rate: every moment
+            not marked counts as "shouldn't fire" already. */}
+        {latestTrigger && !lab.recording && (
+          <TriggerPrompt trigger={latestTrigger} onRate={(rating) => lab.rateTrigger(latestTrigger, rating)} />
+        )}
         {lab.error && <p className="train-error">{lab.error}</p>}
       </div>
     </aside>

@@ -14,6 +14,20 @@ new version keeps your permissions.
 
 Requires macOS 13 or later and the Spotify desktop app.
 
+## Install VizJam for Windows
+
+1. Download the installer for your PC: **x64** for most PCs, **arm64** for ARM laptops
+   (Snapdragon, Surface Pro X).
+2. Open it. VizJam installs for your account (no admin needed) and opens.
+3. **First install only:** VizJam isn't code-signed yet, so Windows SmartScreen may say
+   "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+There's nothing else to set up: VizJam listens to whatever your PC plays and reads the track and
+artwork from the Spotify app. It sits in the system tray (click the **^** arrow if it's hidden)
+and opens when Spotify starts playing. To update, run the new installer.
+
+Requires Windows 10 or 11 and the Spotify app.
+
 ## Install VizJam for Linux
 
 - **Ubuntu, Debian, Pop!_OS, Mint:** download the `.deb` (**amd64** for most PCs, **arm64**

@@ -3,7 +3,7 @@
   "name": "vizjam",
   "compatibility_date": "2026-07-25",
   "assets": {
-    "directory": "./build",
+    "directory": "./site-build",
     "not_found_handling": "single-page-application"
   }
 }

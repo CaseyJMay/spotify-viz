@@ -7,8 +7,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "wrangler deploy",
-    "test:regressions": "tsc src/metadataValidation.ts src/screenLayout.ts src/screenMetadataState.ts src/funMode/director.ts src/funMode/beatSync.ts src/audio/engine.ts src/audio/offline.ts --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --outDir /tmp/vizjam-regression && node scripts/regression-smoke.cjs"
+    "deploy": "npm run site:build && wrangler deploy",
+    "test:regressions": "tsc src/metadataValidation.ts src/screenLayout.ts src/screenMetadataState.ts src/funMode/director.ts src/funMode/beatSync.ts src/funMode/songTake.ts src/audio/engine.ts src/audio/offline.ts --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --outDir /tmp/vizjam-regression && node scripts/regression-smoke.cjs",
+    "site:dev": "vite --config vite.site.config.ts",
+    "site:build": "vite build --config vite.site.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

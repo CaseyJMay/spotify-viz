@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VizJam: live visuals for Spotify, on Mac, Windows and Linux</title>
+    <meta
+      name="description"
+      content="VizJam turns whatever you play into living light, with the track, artwork and beat straight from the Spotify app. Free for Mac, Windows and Linux."
+    />
+    <meta name="theme-color" content="#07060B" />
+    <link rel="icon" type="image/svg+xml" href="/vizjam-halo.svg" />
+    <link rel="alternate icon" href="/vizjam-halo.ico" />
+    <link rel="apple-touch-icon" href="/vizjam-halo-192.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://vizjam.app/" />
+    <meta property="og:title" content="VizJam: turn your music into light" />
+    <meta
+      property="og:description"
+      content="Live, beat-aware visuals for Spotify. Free for Mac, Windows and Linux."
+    />
+    <meta property="og:image" content="https://vizjam.app/media/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" as="image" href="/media/hero-eclipse.webp" />
+  </head>
+  <body>
+    <div class="sky" aria-hidden="true">
+      <div class="sky__glow sky__glow--a"></div>
+      <div class="sky__glow sky__glow--b"></div>
+      <div class="sky__grain"></div>
+    </div>
+
+    <header class="nav">
+      <a class="nav__brand" href="/" aria-label="VizJam home">
+        <img src="/vizjam-halo.svg" alt="" width="28" height="28" />
+        <span>vizjam</span>
+      </a>
+      <nav class="nav__links" aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/CaseyJMay/spotify-viz/releases" data-releases>Release notes</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <p class="eyebrow">Live visuals for Spotify</p>
+        <h1 id="hero-title">Turn your music into <em>light.</em></h1>
+        <p class="lede">
+          VizJam listens to whatever you play and turns every song into a living scene that breathes
+          with the bass, lands every drop and takes its colours from the album art. The track and
+          artwork come straight from the Spotify app. No accounts, no tabs to share.
+        </p>
+
+        <div class="cta" data-cta>
+          <a class="button button--primary" href="#download" data-primary>
+            <span class="button__icon" data-primary-icon aria-hidden="true"></span>
+            <span class="button__text">
+              <span data-primary-label>Download VizJam</span>
+              <small data-primary-detail>Free for Mac, Windows and Linux</small>
+            </span>
+          </a>
+          <a class="cta__other" href="#download" data-other>Other platforms</a>
+        </div>
+        <p class="cta__note" data-note hidden></p>
+
+        <figure class="shot shot--hero">
+          <div class="shot__halo" aria-hidden="true"></div>
+          <div class="shot__frame">
+            <img
+              src="/media/hero-eclipse.webp"
+              width="2400"
+              height="1500"
+              alt="VizJam playing a song: the album art spins as a record at the centre of a halo of light, with the title in the corner"
+              fetchpriority="high"
+            />
+          </div>
+          <figcaption>Eclipse, under a spotlight. Shown with original artwork.</figcaption>
+        </figure>
+      </section>
+
+      <section class="features" id="features" aria-labelledby="features-title">
+        <h2 id="features-title" class="visually-hidden">What VizJam does</h2>
+        <article class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2" /></svg>
+          <h3>Hears what you play</h3>
+          <p>
+            VizJam listens to your computer's own audio, so it works with the Spotify app, a browser
+            tab or anything else. The sound is analysed on your computer and never recorded or sent.
+          </p>
+        </article>
+        <article class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="0.6" /></svg>
+          <h3>Knows the song</h3>
+          <p>
+            The title, artist and album art come from the Spotify app on your computer. The artwork
+            spins as a record and every scene takes on its colours. No Spotify login needed.
+          </p>
+        </article>
+        <article class="feature">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16c3 0 3-8 6-8s3 8 6 8 2-4 4-4" /></svg>
+          <h3>Moves with the beat</h3>
+          <p>
+            It locks onto the tempo, breathes with the bass and saves its big moments for the drop.
+            Turn on Fun Mode and the drop becomes a rave.
+          </p>
+        </article>
+      </section>
+
+      <section class="showcase" aria-labelledby="showcase-title">
+        <div class="showcase__text">
+          <p class="eyebrow">Six looks, one feeling</p>
+          <h2 id="showcase-title">Calm when the song is. <em>Electric</em> when it isn't.</h2>
+          <p>
+            Orbits of comets, aurora veils, a ring of light that plays like an equaliser, an
+            eclipse, a tide. Pick a look and a sky, or let the album decide the colours. VizJam
+            lives in your menu bar or tray and opens itself when the music starts.
+          </p>
+        </div>
+        <figure class="shot shot--side">
+          <div class="shot__frame">
+            <img
+              src="/media/hero-orbit.webp"
+              width="2400"
+              height="1500"
+              loading="lazy"
+              alt="VizJam's Orbit look: comets circle the spinning record through a violet star field"
+            />
+          </div>
+          <figcaption>Orbit, in deep space.</figcaption>
+        </figure>
+      </section>
+
+      <section class="download" id="download" aria-labelledby="download-title">
+        <p class="eyebrow">Download</p>
+        <h2 id="download-title">Get <em>VizJam.</em></h2>
+        <p class="download__meta" data-meta>Free. The latest version, straight from GitHub.</p>
+
+        <div class="platforms">
+          <article class="platform" data-platform="mac">
+            <header>
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="platform__logo"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.8-.8-3-.8-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.5-1-2.5-3.8zM14.2 5.8c.6-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.5 2.8-1.3z" /></svg>
+              <h3>macOS</h3>
+              <p>macOS 13 or later</p>
+            </header>
+            <div class="platform__files">
+              <a class="file" data-asset="mac-arm64" href="https://github.com/CaseyJMay/spotify-viz/releases/latest">
+                <span>Apple silicon</span><small>M1 and later · DMG</small>
+              </a>
+              <a class="file" data-asset="mac-x64" href="https://github.com/CaseyJMay/spotify-viz/releases/latest">
+                <span>Intel</span><small>DMG</small>
+              </a>
+            </div>
+            <details class="platform__help">
+              <summary>Installing and first open</summary>
+              <ol>
+                <li>Open the DMG and drag VizJam into Applications.</li>
+                <li>
+                  VizJam isn't signed by Apple yet, so the first open is blocked. On macOS 15, click
+                  Done, then System Settings › Privacy &amp; Security › <strong>Open Anyway</strong>.
+                  On macOS 13–14, Control-click VizJam, choose <strong>Open</strong>, then Open again.
+                </li>
+                <li>Allow <strong>Screen &amp; System Audio Recording</strong> (only the sound is used) and <strong>control Spotify</strong> (for the track and artwork).</li>
+              </ol>
+            </details>
+          </article>
+
+          <article class="platform" data-platform="windows">
+            <header>
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="platform__logo"><path d="M3 5.4l7.4-1v7.1H3zM11.3 4.3L21 3v8.5h-9.7zM3 12.4h7.4v7.2L3 18.6zM11.3 12.4H21V21l-9.7-1.3z" /></svg>
+              <h3>Windows</h3>
+              <p>Windows 10 or 11</p>
+            </header>
+            <div class="platform__files">
+              <a class="file" data-asset="win-x64" href="https://github.com/CaseyJMay/spotify-viz/releases/latest">
+                <span>Installer</span><small>Most PCs · x64</small>
+              </a>
+              <a class="file" data-asset="win-arm64" href="https://github.com/CaseyJMay/spotify-viz/releases/latest">
+                <span>ARM</span><small>Snapdragon, Surface Pro X · arm64</small>
+              </a>
+            </div>
+            <details class="platform__help">
+              <summary>Installing and first open</summary>
+              <ol>
+                <li>Run the installer. VizJam installs for your account, no admin needed, and opens.</li>
+                <li>
+                  VizJam isn't code-signed yet, so SmartScreen may say "Windows protected your PC".
+                  Click <strong>More info</strong>, then <strong>Run anyway</strong>.
+                </li>
+                <li>That's it: there's nothing to allow. VizJam waits in the tray (the <strong>^</strong> arrow) and opens when Spotify plays.</li>
+              </ol>
+            </details>
+          </article>
+
+          <article class="platform" data-platform="linux">
+            <header>
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="platform__logo"><path d="M12 2.5c-2.2 0-3.6 1.9-3.6 4.6 0 1.4.4 2.3.1 3.2-.5 1.3-2.6 3.3-3 5.6-.3 1.5.4 2.2 1.1 2.5-.3.9.1 2.3 1.9 2.3 1.2 0 1.9-.6 3.5-.6s2.3.6 3.5.6c1.8 0 2.2-1.4 1.9-2.3.7-.3 1.4-1 1.1-2.5-.4-2.3-2.5-4.3-3-5.6-.3-.9.1-1.8.1-3.2 0-2.7-1.4-4.6-3.6-4.6z" /></svg>
+              <h3>Linux</h3>
+              <p>PulseAudio or PipeWire</p>
+            </header>
+            <div class="platform__files">
+              <a class="file" data-asset="deb-x64" href="https://github.com/CaseyJMay/spotify-viz/releases/latest">
+                <span>.deb</span><small>Ubuntu, Debian, Mint · amd64</small>
+              </a>
+              <a class="file" data-asset="appimage-x64" href="https://github.com/CaseyJMay/spotify-viz/releases/latest">
+                <span>AppImage</span><small>Fedora, Arch and others · x86_64</small>
+              </a>
+              <a class="file file--quiet" data-asset="deb-arm64" href="https://github.com/CaseyJMay/spotify-viz/releases/latest">
+                <span>.deb</span><small>arm64</small>
+              </a>
+              <a class="file file--quiet" data-asset="appimage-arm64" href="https://github.com/CaseyJMay/spotify-viz/releases/latest">
+                <span>AppImage</span><small>arm64</small>
+              </a>
+            </div>
+            <details class="platform__help">
+              <summary>Installing</summary>
+              <ol>
+                <li><strong>.deb:</strong> open it, or run <code>sudo apt install ./VizJam-*.deb</code>.</li>
+                <li><strong>AppImage:</strong> make it executable (<code>chmod +x</code>) and open it.</li>
+                <li>Nothing to set up. On GNOME, the tray icon needs the AppIndicator extension, which Ubuntu includes.</li>
+              </ol>
+            </details>
+          </article>
+        </div>
+
+        <p class="download__needs">
+          VizJam needs the Spotify desktop app for the track and artwork; the visuals react to any sound.
+          <a href="https://github.com/CaseyJMay/spotify-viz/releases/latest" data-releases>What's new in this version</a>
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>
+        <img src="/vizjam-halo.svg" alt="" width="20" height="20" />
+        VizJam. Your audio never leaves your computer.
+      </p>
+      <p class="footer__fine">Not affiliated with Spotify. Spotify is a trademark of Spotify AB.</p>
+    </footer>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

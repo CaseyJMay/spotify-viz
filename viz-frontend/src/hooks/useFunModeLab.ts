@@ -7,6 +7,7 @@ import {
 } from "../funMode/director";
 import { MusicEngine } from "../audio/engine";
 import type { FunLabObservation } from "../funMode/labTypes";
+import { TakeRecorder, TAKE_START_SLACK_MS, takeToJson, type SongTake, type SongTakeSong } from "../funMode/songTake";
 import type { Song } from "../types";
 import type { PcmCaptureListener } from "./useAudioCapture";
 
@@ -82,9 +83,11 @@ interface PendingExample {
 
 const DB_NAME = "vizjam-fun-mode-lab";
 // Version 2 keeps marked moments in their own store; the old Lab's examples
-// (Bass/Groove/Fast/Cute labels) are left where they were.
-const DB_VERSION = 2;
+// (Bass/Groove/Fast/Cute labels) are left where they were. Version 3 adds
+// whole-song takes.
+const DB_VERSION = 3;
 const STORE_NAME = "moments";
+const SONG_STORE = "songs";
 export const PRE_ROLL_MS = 20000;
 export const POST_ROLL_MS = 5000;
 const RETENTION_MS = PRE_ROLL_MS + POST_ROLL_MS + 5000;
@@ -97,6 +100,9 @@ function openDatabase(): Promise<IDBDatabase> {
       const database = request.result;
       if (!database.objectStoreNames.contains(STORE_NAME)) {
         database.createObjectStore(STORE_NAME, { keyPath: "id" });
+      }
+      if (!database.objectStoreNames.contains(SONG_STORE)) {
+        database.createObjectStore(SONG_STORE, { keyPath: "id" });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -119,11 +125,26 @@ async function readExamples(): Promise<FunLabExample[]> {
   });
 }
 
-async function change(run: (store: IDBObjectStore) => void): Promise<void> {
+async function readTakes(): Promise<SongTake[]> {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const request = database.transaction(SONG_STORE, "readonly").objectStore(SONG_STORE).getAll();
+    request.onsuccess = () => {
+      database.close();
+      resolve((request.result as SongTake[]).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    };
+    request.onerror = () => {
+      database.close();
+      reject(request.error ?? new Error("Could not read saved songs."));
+    };
+  });
+}
+
+async function change(run: (store: IDBObjectStore) => void, storeName = STORE_NAME): Promise<void> {
   const database = await openDatabase();
   await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, "readwrite");
-    run(transaction.objectStore(STORE_NAME));
+    const transaction = database.transaction(storeName, "readwrite");
+    run(transaction.objectStore(storeName));
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error ?? new Error("Could not save the moment."));
   });
@@ -240,6 +261,13 @@ export function useFunModeLab(
   const pendingRef = useRef(new Map<string, number>());
   const songRef = useRef(song);
   songRef.current = song;
+  // Whole-song recording.
+  const [takes, setTakes] = useState<SongTake[]>([]);
+  const [recording, setRecording] = useState<{ title: string; elapsedMs: number; marks: number } | null>(null);
+  const [takeNote, setTakeNote] = useState<string | null>(null);
+  const takeRef = useRef<TakeRecorder | null>(null);
+  const takeTrackRef = useRef<{ identity: string; positionMs: number | null }>({ identity: "", positionMs: null });
+  const recordingShownAtRef = useRef(0);
 
   /** The song, and where in it `at` was (rated picks are rated a while after they fire). */
   const songInfo = (at: number) => {
@@ -258,6 +286,9 @@ export function useFunModeLab(
     readExamples()
       .then(setExamples)
       .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
+    readTakes()
+      .then(setTakes)
+      .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
   }, [enabled]);
 
   useEffect(() => {
@@ -269,6 +300,7 @@ export function useFunModeLab(
     const unsubscribe = subscribePcm((chunk) => {
       const startedAt = chunk.endedAt - (chunk.samples.length / chunk.sampleRate) * 1000;
       audioChunksRef.current.push({ startedAt, endedAt: chunk.endedAt, samples: chunk.samples, sampleRate: chunk.sampleRate });
+      takeRef.current?.addAudio(chunk.samples, chunk.sampleRate, chunk.endedAt);
       const cutoff = chunk.endedAt - RETENTION_MS;
       while (audioChunksRef.current.length && audioChunksRef.current[0].endedAt < cutoff) audioChunksRef.current.shift();
     });
@@ -279,8 +311,67 @@ export function useFunModeLab(
     };
   }, [captureStream, enabled, subscribePcm]);
 
+  /** A take ended: keep it if it covered the whole song, to be confirmed. */
+  const finishTake = useCallback((take: TakeRecorder, endPositionMs: number | null) => {
+    takeRef.current = null;
+    setRecording(null);
+    if (!take.isComplete(endPositionMs)) {
+      setTakeNote(`Not kept: “${take.song.title}” wasn’t heard start to finish`);
+      return;
+    }
+    const finished = take.finish(makeId(), endPositionMs);
+    setTakeNote(null);
+    change((store) => store.put(finished), SONG_STORE)
+      .then(() => setTakes((current) => [finished, ...current]))
+      .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
+  }, []);
+
+  /**
+   * Follow the song: start a take when one begins, end it when it changes or
+   * restarts, and spoil it if the listener jumps within it (a pause is fine).
+   */
+  const followSong = useCallback((at: number) => {
+    const current = songRef.current;
+    const known = Boolean(current && current.title && current.duration && current.artists);
+    const identity = current && known ? current.id || `${current.title}|${current.artists}` : "";
+    const positionMs = songInfo(at).songPositionMs;
+    const last = takeTrackRef.current;
+    const take = takeRef.current;
+    const changed = identity !== last.identity;
+    const jumped =
+      !changed && positionMs !== null && last.positionMs !== null && Math.abs(positionMs - last.positionMs) > 5000;
+    const restarted = jumped && positionMs !== null && positionMs <= TAKE_START_SLACK_MS;
+    if (take) {
+      if (changed || restarted) finishTake(take, last.positionMs);
+      else if (jumped) take.broken = true;
+    }
+    takeTrackRef.current = { identity, positionMs };
+    if (!takeRef.current && identity && current?.is_playing) {
+      const fromStart = positionMs !== null ? positionMs <= TAKE_START_SLACK_MS : changed;
+      if (fromStart) {
+        const meta: SongTakeSong = {
+          title: current.title,
+          artists: current.artists,
+          ...(current.album ? { album: current.album } : {}),
+          ...(current.id ? { id: current.id } : {}),
+          ...(current.duration ? { durationS: current.duration } : {}),
+        };
+        takeRef.current = new TakeRecorder(at, meta, positionMs);
+      }
+    }
+  }, [finishTake]);
+
   const observe = useCallback((observation: FunLabObservation) => {
     if (!enabled) return;
+    followSong(observation.at);
+    const take = takeRef.current;
+    if (take) {
+      take.addFrame(observation.at, observation.bands, observation.moment?.reason ?? null);
+      if (observation.at - recordingShownAtRef.current > 500) {
+        recordingShownAtRef.current = observation.at;
+        setRecording({ title: take.song.title, elapsedMs: take.elapsedMs, marks: take.marks.length });
+      }
+    }
     framesRef.current.push({
       at: observation.at,
       bands: observation.bands,
@@ -355,15 +446,43 @@ export function useFunModeLab(
     setPendingCount(pendingRef.current.size);
   }, [enabled, finalize]);
 
+  /** Marks that can still be taken back, newest last. */
+  const markIdsRef = useRef<string[]>([]);
+  const [undoable, setUndoable] = useState(0);
+
   /** "This moment deserves this GIF." */
   const markMoment = useCallback((gif: string) => {
     const at = performance.now();
-    queue({ id: makeId(), markerAt: at, source: "marked", gif, detected: null, ...songInfo(at) });
+    const id = makeId();
+    takeRef.current?.mark(at, gif);
+    markIdsRef.current = [...markIdsRef.current, id].slice(-20);
+    setUndoable(markIdsRef.current.length);
+    queue({ id, markerAt: at, source: "marked", gif, detected: null, ...songInfo(at) });
   }, [queue]);
+
+  /** Take back the last mark: from the song being recorded and from the saved moments. */
+  const undoMark = useCallback(async () => {
+    const id = markIdsRef.current.pop();
+    setUndoable(markIdsRef.current.length);
+    if (!id) return;
+    takeRef.current?.unmark();
+    const timer = pendingRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      pendingRef.current.delete(id);
+      setPendingCount(pendingRef.current.size);
+    } else {
+      await change((store) => store.delete(id));
+      setExamples((current) => current.filter((example) => example.id !== id));
+    }
+    const take = takeRef.current;
+    if (take) setRecording((current) => (current ? { ...current, marks: take.marks.length } : current));
+  }, []);
 
   /** Judge a moment VizJam picked itself. */
   const rateTrigger = useCallback((trigger: FunLabTrigger, rating: FunLabRating) => {
     setRecentTriggers((current) => current.map((item) => item.id === trigger.id ? { ...item, rated: rating } : item));
+    takeRef.current?.rate(trigger.at, rating, trigger.moment.reason);
     queue({ id: makeId(), markerAt: trigger.at, source: "rated", gif: null, rating, detected: trigger.moment, ...songInfo(trigger.at) });
   }, [queue]);
 
@@ -398,6 +517,45 @@ export function useFunModeLab(
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [examples]);
 
+  /** "Yes, I marked every moment in that song" (or throw the take away). */
+  const confirmTake = useCallback(async (id: string, allMarked: boolean) => {
+    if (!allMarked) {
+      await change((store) => store.delete(id), SONG_STORE);
+      setTakes((current) => current.filter((take) => take.id !== id));
+      return;
+    }
+    const take = takes.find((item) => item.id === id);
+    if (!take) return;
+    const confirmed = { ...take, confirmed: true };
+    await change((store) => store.put(confirmed), SONG_STORE);
+    setTakes((current) => current.map((item) => (item.id === id ? confirmed : item)));
+  }, [takes]);
+
+  const deleteTake = useCallback(async (id: string) => {
+    await change((store) => store.delete(id), SONG_STORE);
+    setTakes((current) => current.filter((take) => take.id !== id));
+  }, []);
+
+  /** Each confirmed song not yet exported, as its own file. */
+  const exportTakes = useCallback(async () => {
+    const ready = takes.filter((take) => take.confirmed && !take.exportedAt);
+    for (const take of ready) {
+      const url = URL.createObjectURL(new Blob([await takeToJson(take)], { type: "application/json" }));
+      const slug = take.song.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "song";
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `vizjam-song-${take.createdAt.slice(0, 19).replace(/[:T]/g, "-")}-${slug}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const exported = { ...take, exportedAt: new Date().toISOString() };
+      await change((store) => store.put(exported), SONG_STORE);
+      setTakes((current) => current.map((item) => (item.id === take.id ? exported : item)));
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+    }
+  }, [takes]);
+
   useEffect(() => () => {
     for (const timer of pendingRef.current.values()) window.clearTimeout(timer);
     pendingRef.current.clear();
@@ -416,6 +574,14 @@ export function useFunModeLab(
     clearExamples,
     exportExamples,
     replayExample: replayFunLabExample,
+    takes,
+    recording,
+    undoable,
+    undoMark,
+    takeNote,
+    confirmTake,
+    deleteTake,
+    exportTakes,
   };
 }
 

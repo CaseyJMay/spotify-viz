@@ -32,7 +32,7 @@ const DesktopPermission: React.FC<{ error: string | null; onRetry: () => void }>
     bridge?.getPermissions().then((p) => setScreen(p.screen)).catch(() => {});
   }, [bridge]);
   const needsSettings = screen === "denied" || screen === "restricted";
-  const linux = desktopPlatform() === "linux";
+  const mac = desktopPlatform() === "mac";
 
   return (
     <>
@@ -44,11 +44,11 @@ const DesktopPermission: React.FC<{ error: string | null; onRetry: () => void }>
             </svg>
           </span>
           <span className="onboarding__step-text">
-            <span>{linux ? "Hear your computer’s audio" : "Hear your Mac’s audio"}</span>
+            <span>{mac ? "Hear your Mac’s audio" : "Hear your computer’s audio"}</span>
             <small>
               {needsSettings
                 ? "Turn on VizJam in Privacy & Security › Screen Recording, then reopen it."
-                : error ?? (linux ? "VizJam couldn’t hear your computer’s audio." : "VizJam needs permission to hear your Mac’s audio.")}
+                : error ?? (mac ? "VizJam needs permission to hear your Mac’s audio." : "VizJam couldn’t hear your computer’s audio.")}
             </small>
           </span>
           <span className="onboarding__step-status" role="status">Waiting</span>
@@ -176,9 +176,11 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
                   Let VizJam <em>listen.</em>
                 </h1>
                 <p className="onboarding__lede">
-                  {desktopPlatform() === "linux"
-                    ? "VizJam moves to whatever your computer is playing. There’s nothing to set up: just press play."
-                    : "VizJam moves to whatever your Mac is playing. macOS asks for permission once. After that, just press play."}
+                  {desktopPlatform() === "mac"
+                    ? "VizJam moves to whatever your Mac is playing. macOS asks for permission once. After that, just press play."
+                    : desktopPlatform() === "windows"
+                      ? "VizJam moves to whatever your PC is playing. There’s nothing to set up: just press play."
+                      : "VizJam moves to whatever your computer is playing. There’s nothing to set up: just press play."}
                 </p>
               </>
             ) : (
@@ -198,7 +200,7 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
               ) : (
                 <p className="onboarding__status" role="status">
                   <span className="onboarding__loader" aria-hidden="true" />
-                  {desktopPlatform() === "linux" ? "Tuning in…" : "Tuning in to your Mac…"}
+                  {desktopPlatform() === "mac" ? "Tuning in to your Mac…" : desktopPlatform() === "windows" ? "Tuning in to your PC…" : "Tuning in…"}
                 </p>
               )
             ) : unsupported ? (

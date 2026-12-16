@@ -1,7 +1,7 @@
 {
   "name": "vizjam-desktop",
   "productName": "VizJam",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "description": "VizJam desktop app: the VizJam visualizer with system audio and Spotify track info.",
   "main": "main.cjs",
@@ -13,7 +13,8 @@
     "icons": "node scripts/make-icons.cjs",
     "app:local": "npm run web:build && electron-builder --mac --dir --arm64 && open dist/mac-arm64/VizJam.app",
     "dist:linux": "npm run web:build && electron-builder --linux --x64 --arm64",
-    "app:linux": "npm run web:build && electron-builder --linux dir --arm64"
+    "app:linux": "npm run web:build && electron-builder --linux dir --arm64",
+    "dist:win": "npm run web:build && electron-builder --win --x64 --arm64"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -32,6 +33,7 @@
       "updates.cjs",
       "spotify-linux.cjs",
       "linux.cjs",
+      "spotify-windows.cjs",
       "assets/**",
       "package.json",
       "!node_modules/usocket/**"
@@ -131,6 +133,38 @@
     },
     "toolsets": {
       "appimage": "1.0.3"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "windows",
+          "to": "windows",
+          "filter": [
+            "*.ps1"
+          ]
+        }
+      ],
+      "artifactName": "VizJam-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "VizJam",
+      "uninstallDisplayName": "VizJam",
+      "deleteAppDataOnUninstall": false
     }
   },
   "vizjam": {

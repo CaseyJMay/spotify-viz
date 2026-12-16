@@ -61,8 +61,8 @@ export function getBridge(): VizJamBridge | null {
 export const isDesktopApp = (): boolean => getBridge() !== null;
 
 /** Which computer the desktop app runs on, for wording ("your Mac"). */
-export const desktopPlatform = (): "mac" | "linux" | null => {
+export const desktopPlatform = (): "mac" | "windows" | "linux" | null => {
   const bridge = getBridge();
   if (!bridge) return null;
-  return bridge.platform === "linux" ? "linux" : "mac";
+  return bridge.platform === "linux" ? "linux" : bridge.platform === "win32" ? "windows" : "mac";
 };

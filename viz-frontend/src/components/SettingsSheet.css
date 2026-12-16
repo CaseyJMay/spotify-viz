@@ -92,3 +92,4 @@
 @media (max-width: 480px) {
   .sheet { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 82vh; transform: translateY(24px); }
 }
+.sheet-segments--inset { margin: 2px 0 10px; }

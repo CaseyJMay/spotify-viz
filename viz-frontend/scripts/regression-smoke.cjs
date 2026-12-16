@@ -30,6 +30,12 @@ assert.equal(shouldStageArtwork(false, "beside of me\nnimino"), true);
 
 // The music engine and the Fun Mode director it drives have their own
 // tests with synthesized tracks: scripts/engine-test.cjs.
-require("./engine-test.cjs");
+const pending = require("./engine-test.cjs").pending ?? Promise.resolve();
 
-console.log("Regression smoke tests passed.");
+pending.then(
+  () => console.log("Regression smoke tests passed."),
+  (error) => {
+    console.error(error);
+    process.exit(1);
+  }
+);

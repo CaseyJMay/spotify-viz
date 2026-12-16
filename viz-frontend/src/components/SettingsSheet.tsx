@@ -172,6 +172,33 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             onChange={(vinyl) => onConfigChange({ vinyl })}
           />
           <Switch
+            label="Color wave"
+            hint="Black and white, with color breathing out on the bass"
+            checked={config.colorWave !== "off"}
+            onChange={(on) => onConfigChange({ colorWave: on ? "restore" : "off" })}
+          />
+          {config.colorWave !== "off" && (
+            <div className="sheet-segments sheet-segments--inset" role="radiogroup" aria-label="Color wave look">
+              {(
+                [
+                  ["restore", "Original colors"],
+                  ["prism", "Prism"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={config.colorWave === id}
+                  className={"sheet-segment ag-focus" + (config.colorWave === id ? " sheet-segment--selected" : "")}
+                  onClick={() => onConfigChange({ colorWave: id })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <Switch
             label="Bass pulse"
             hint="The artwork breathes with every hit"
             checked={config.bassThump}

@@ -133,9 +133,9 @@ export function useAudioCapture(capturePcm = false) {
         recordDiagnostic("capture-no-audio-track");
         setError(
           desktop
-            ? linux
-              ? "VizJam couldn't hear your computer's audio."
-              : "VizJam couldn't hear your Mac's audio. Check its permission in System Settings › Privacy & Security."
+            ? desktopPlatform() === "mac"
+              ? "VizJam couldn't hear your Mac's audio. Check its permission in System Settings › Privacy & Security."
+              : "VizJam couldn't hear your computer's audio."
             : 'No audio was shared. Re-share and make sure "Share tab audio" is checked.'
         );
         setStatus("error");
@@ -262,6 +262,8 @@ export function useAudioCapture(capturePcm = false) {
       setError(
         desktopPlatform() === "linux"
             ? "VizJam couldn't hear your computer's audio. It listens through PulseAudio or PipeWire."
+            : desktopPlatform() === "windows"
+              ? "VizJam couldn't hear your PC's audio. Check that a speaker or headphones are connected."
             : isDesktopApp()
           ? "VizJam needs permission to hear your Mac's audio."
           : e instanceof Error
