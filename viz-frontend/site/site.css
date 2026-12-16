@@ -337,6 +337,9 @@ body:not(.is-ready) .get__detail {
   text-underline-offset: 4px;
   transition: text-decoration-color 0.2s;
 }
+.file.file--link > span::before {
+  content: "↗ ";
+}
 .file > span::before {
   content: "↓ ";
   color: var(--ink-3);

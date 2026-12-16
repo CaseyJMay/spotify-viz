@@ -18,7 +18,8 @@ type AssetKey =
   | "deb-x64"
   | "deb-arm64"
   | "appimage-x64"
-  | "appimage-arm64";
+  | "appimage-arm64"
+  | "carthing";
 
 interface Asset {
   name: string;
@@ -42,6 +43,7 @@ const MATCHERS: Record<AssetKey, (name: string) => boolean> = {
   "deb-arm64": (n) => n.endsWith(".deb") && n.includes("arm64"),
   "appimage-x64": (n) => n.endsWith(".AppImage") && n.includes("x86_64"),
   "appimage-arm64": (n) => n.endsWith(".AppImage") && n.includes("arm64"),
+  carthing: (n) => n.startsWith("VizJam-CarThing-") && n.endsWith(".zip"),
 };
 
 type Os = "mac" | "windows" | "linux" | "mobile" | "other";
@@ -109,7 +111,8 @@ const ICONS: Record<string, string> = {
   download: '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>',
 };
 
-const megabytes = (bytes: number) => `${Math.round(bytes / 1048576)} MB`;
+const megabytes = (bytes: number) =>
+  bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${Math.round(bytes / 1048576)} MB`;
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector);
 const $$ = <T extends Element>(selector: string) => Array.from(document.querySelectorAll<T>(selector));
 
