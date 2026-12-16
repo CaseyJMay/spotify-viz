@@ -177,7 +177,6 @@ async function main() {
       primary.href = release ? release.html_url : RELEASES_PAGE;
       detail.textContent = release ? `${choice.detail} · see the release for this one` : choice.detail;
     }
-    document.querySelector(`[data-platform="${visitor.os}"]`)?.classList.add("platform--yours");
     if (visitor.os === "mac" && visitor.arch !== "x86") {
       const intel = found["mac-x64"];
       note.innerHTML = `On an Intel Mac? <a href="${intel?.browser_download_url ?? RELEASES_PAGE}">Download the Intel version</a>.`;
@@ -205,4 +204,29 @@ async function main() {
   });
 }
 
+// The clips play only while on screen, and not at all for people who ask for
+// less motion (they keep the still frame).
+function playClips() {
+  const videos = $$<HTMLVideoElement>("video");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const v of videos) {
+      v.removeAttribute("autoplay");
+      v.pause();
+    }
+    return;
+  }
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const v = target as HTMLVideoElement;
+        if (isIntersecting) void v.play().catch(() => {});
+        else v.pause();
+      }
+    },
+    { rootMargin: "120px" },
+  );
+  for (const v of videos) seen.observe(v);
+}
+
 main();
+playClips();
