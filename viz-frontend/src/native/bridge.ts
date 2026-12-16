@@ -44,6 +44,8 @@ export interface VizJamBridge {
   getPrefs?(): Promise<DesktopPrefs>;
   setPrefs?(patch: Partial<DesktopPrefs>): Promise<DesktopPrefs>;
   onCommand?(callback: (command: DesktopCommand) => void): () => void;
+  // Linux (0.4+): the default output changed (headphones, HDMI…).
+  onAudioSourceChange?(callback: (sink: string) => void): () => void;
 }
 
 declare global {
@@ -57,3 +59,10 @@ export function getBridge(): VizJamBridge | null {
 }
 
 export const isDesktopApp = (): boolean => getBridge() !== null;
+
+/** Which computer the desktop app runs on, for wording ("your Mac"). */
+export const desktopPlatform = (): "mac" | "linux" | null => {
+  const bridge = getBridge();
+  if (!bridge) return null;
+  return bridge.platform === "linux" ? "linux" : "mac";
+};

@@ -1,8 +1,10 @@
 import { Bands, Song } from "../types";
+import type { MusicState } from "../audio/engine";
 
 export interface BackgroundParams {
   ctx: CanvasRenderingContext2D;
   canvas: HTMLCanvasElement;
+  music: MusicState;
   bands: Bands;
   song: Song;
   gradientColors: string[];

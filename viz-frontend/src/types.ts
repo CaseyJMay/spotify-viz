@@ -17,6 +17,10 @@ export interface Bands {
 
 export interface Ripple {
   startTime: number;
+  /** Height of the bass pulse that sent it, 0.6..1. */
+  level: number;
+  /** Sent by the first beat of a bar: drawn brighter. */
+  downbeat: boolean;
 }
 
 

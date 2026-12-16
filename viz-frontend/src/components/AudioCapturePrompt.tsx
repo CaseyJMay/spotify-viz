@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CaptureStatus } from "../hooks/useAudioCapture";
-import { getBridge } from "../native/bridge";
+import { desktopPlatform, getBridge } from "../native/bridge";
 import { HaloMark } from "./HaloMark";
 import "./AudioCapturePrompt.css";
 
@@ -32,6 +32,7 @@ const DesktopPermission: React.FC<{ error: string | null; onRetry: () => void }>
     bridge?.getPermissions().then((p) => setScreen(p.screen)).catch(() => {});
   }, [bridge]);
   const needsSettings = screen === "denied" || screen === "restricted";
+  const linux = desktopPlatform() === "linux";
 
   return (
     <>
@@ -43,11 +44,11 @@ const DesktopPermission: React.FC<{ error: string | null; onRetry: () => void }>
             </svg>
           </span>
           <span className="onboarding__step-text">
-            <span>Hear your Mac’s audio</span>
+            <span>{linux ? "Hear your computer’s audio" : "Hear your Mac’s audio"}</span>
             <small>
               {needsSettings
                 ? "Turn on VizJam in Privacy & Security › Screen Recording, then reopen it."
-                : error ?? "VizJam needs permission to hear your Mac’s audio."}
+                : error ?? (linux ? "VizJam couldn’t hear your computer’s audio." : "VizJam needs permission to hear your Mac’s audio.")}
             </small>
           </span>
           <span className="onboarding__step-status" role="status">Waiting</span>
@@ -81,8 +82,10 @@ const DesktopPermission: React.FC<{ error: string | null; onRetry: () => void }>
   );
 };
 
-const MAC_DOWNLOAD_URL = "https://github.com/CaseyJMay/spotify-viz/releases/latest";
-const isMac = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent);
+const DOWNLOAD_URL = "https://github.com/CaseyJMay/spotify-viz/releases/latest";
+const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "";
+const isMac = /Macintosh|Mac OS X/.test(userAgent);
+const isLinux = /Linux/.test(userAgent) && !/Android|CrOS/.test(userAgent);
 
 const steps = [
   "Open Spotify’s Now Playing view",
@@ -173,8 +176,9 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
                   Let VizJam <em>listen.</em>
                 </h1>
                 <p className="onboarding__lede">
-                  VizJam moves to whatever your Mac is playing. macOS asks for permission once. After
-                  that, just press play.
+                  {desktopPlatform() === "linux"
+                    ? "VizJam moves to whatever your computer is playing. There’s nothing to set up: just press play."
+                    : "VizJam moves to whatever your Mac is playing. macOS asks for permission once. After that, just press play."}
                 </p>
               </>
             ) : (
@@ -194,7 +198,7 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
               ) : (
                 <p className="onboarding__status" role="status">
                   <span className="onboarding__loader" aria-hidden="true" />
-                  Tuning in to your Mac…
+                  {desktopPlatform() === "linux" ? "Tuning in…" : "Tuning in to your Mac…"}
                 </p>
               )
             ) : unsupported ? (
@@ -244,11 +248,11 @@ export const AudioCapturePrompt: React.FC<AudioCapturePromptProps> = ({
                   <LockIcon />
                   Sound and artwork stay in your browser. Nothing is recorded or uploaded.
                 </p>
-                {isMac && (
-                  <a className="onboarding__desktop-cta" href={MAC_DOWNLOAD_URL} target="_blank" rel="noreferrer">
+                {(isMac || isLinux) && (
+                  <a className="onboarding__desktop-cta" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
                     <HaloMark size={18} compact />
                     <span>
-                      <strong>VizJam for Mac</strong> follows the Spotify app on its own. No tab to share.
+                      <strong>VizJam for {isMac ? "Mac" : "Linux"}</strong> follows the Spotify app on its own. No tab to share.
                     </span>
                     <span aria-hidden="true">→</span>
                   </a>

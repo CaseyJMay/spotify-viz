@@ -3,7 +3,6 @@ export { useAudioCapture } from "./useAudioCapture";
 export { useFunModeLab } from "./useFunModeLab";
 export { useMenuVisibility } from "./useMenuVisibility";
 export { usePlaybackControls } from "./usePlaybackControls";
-export { useRippleDetection } from "./useRippleDetection";
 export { useImageLoading } from "./useImageLoading";
 export { useGenreSettings } from "./useGenreSettings";
 export { useScreenMetadata } from "./useScreenMetadata";

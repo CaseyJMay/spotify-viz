@@ -1,6 +1,7 @@
-# VizJam for Mac
+# VizJam for Mac and Linux
 
-The VizJam visualizer as a Mac app. Nobody shares a tab and nothing reads the screen:
+The VizJam visualizer as a desktop app. Nobody shares a tab and nothing reads the screen.
+Linux specifics are in [VizJam for Linux](#vizjam-for-linux) below; the rest applies to both.
 
 - **Audio:** Electron answers the page's `getDisplayMedia()` with the Mac's own audio
   (loopback), so the visualizer's Web Audio code runs unchanged.
@@ -37,6 +38,20 @@ For live-reload, run `npm run dev` in `viz-frontend` (Vite on :3000) and `npm ru
 here. `VIZJAM_SELFTEST=1` logs whether loopback audio arrives (with its peak level) and
 what Spotify reports.
 
+### The music engine
+
+Everything that reacts to music reads one analysis,
+[`viz-frontend/src/audio/engine.ts`](../viz-frontend/src/audio/engine.ts): levels that
+adapt to the song's own loudness, kick/snare/hat hits, tempo and beat phase (with a
+confidence and downbeats), and song sections (calm, steady, build, drop, breakdown).
+It runs every animation frame; visuals, ripples, backgrounds and Fun Mode all use it.
+
+- Tests: `npm run test:regressions` in `viz-frontend` plays synthesized tracks with
+  known tempos, volumes and breakdowns through it.
+- Watch it live: `open --env VIZJAM_DEBUG=engine dist/mac-arm64/VizJam.app` logs tempo,
+  lock, section and kick rate every 2 s to stdout. On the website, open the page with
+  `?debug=engine` and call `window.__vizjamMusic()` in the console.
+
 macOS charges permission requests from an app started in a terminal or editor to that
 host app. To test permissions the way users see them, use a packaged build:
 
@@ -64,7 +79,7 @@ There's no Apple Developer ID yet, so builds are signed with **VizJam Self-Signe
 (`scripts/sign-mac.cjs`, run as electron-builder's `afterSign` hook). macOS ties privacy
 permissions to that certificate rather than to each build, so **users keep their
 permissions across updates**. Gatekeeper still blocks the first open; see
-`.github/release-notes-mac.md` for what testers do.
+`.github/release-notes.md` for what testers do.
 
 - The certificate and its password are in `signing/`, which git ignores. **Back that folder
   up.** A new certificate means every user re-grants permissions once.
@@ -82,11 +97,12 @@ permissions once more.
 
 ## Releasing
 
-`.github/workflows/release-mac.yml` builds both DMGs on GitHub and publishes a release when
-you push a tag that matches `version` in `package.json`:
+`.github/workflows/release.yml` builds both DMGs (on macOS) and the Linux AppImages and
+`.deb`s for x64 and arm64 (on Ubuntu), then publishes one release with all of them when you
+push a tag that matches `version` in `package.json`:
 
 ```bash
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
 One-time setup: add repository secrets `VIZJAM_SIGN_P12_BASE64` (`base64 -i
@@ -102,4 +118,51 @@ that certificate.
   Recording when the audio comes from the tap.
 - Fun Mode's GIFs (24 MB) ship in the app. Several show celebrities or trademarked
   characters; swap them out before sharing widely.
-- No Windows or Linux build yet.
+- No Windows build yet.
+
+## VizJam for Linux
+
+Same app, same page; the parts that differ:
+
+| | macOS | Linux |
+| --- | --- | --- |
+| Audio | Loopback via the share handler | Loopback via the share handler, which on Linux records the **monitor of the default output** (PulseAudio, or PipeWire's PulseAudio layer). No prompt. The "video" half of the request is VizJam's own window, so Wayland never shows a screen picker. |
+| Track info, controls | AppleScript (`spotify.cjs`) | MPRIS over D-Bus (`spotify-linux.cjs`, via `dbus-next`). Also works with spotifyd and ncspot. |
+| Menu bar / tray | Menu bar icon | System tray icon (StatusNotifier). GNOME needs the AppIndicator extension, which Ubuntu ships. The window's menu bar hides; Alt shows it. |
+| Open at login | Login item | `~/.config/autostart/vizjam.desktop`, starting hidden in the tray (`--hidden`). |
+| Updates | Offers the DMG for this chip | Offers the AppImage or `.deb`, whichever this copy came from. |
+| Packages | DMG | AppImage (static runtime: needs only `fusermount`, not libfuse2) and `.deb` |
+
+Linux details that matter:
+
+- **Voice processing off.** The Linux capture asks Chromium for no echo cancellation, noise
+  suppression or auto gain (`viz-frontend/src/native/linuxAudio.ts`). With auto gain on,
+  Chromium turns the monitor's volume down until the music is near silence.
+- **Changing outputs.** `linux.cjs` watches the default output (`pactl`); when it changes
+  (headphones, HDMI) the page swaps to the new monitor without stopping the visuals.
+- **Spotify's position.** Spotify for Linux always reports position 0, so VizJam counts it
+  from each track change. When VizJam first sees a song already playing, it hides the
+  progress line until the next song.
+
+### Build and test without a Linux machine
+
+```bash
+npm run dist:linux                                   # AppImage + .deb, x64 and arm64
+npx electron-builder --linux dir --arm64             # quick unpacked build
+```
+
+`test/linux/` runs a build headlessly in Docker: a virtual display, a PulseAudio server
+playing a test beat (groove, breakdown, drop), and a stand-in for Spotify's MPRIS service.
+
+```bash
+docker build -t vizjam-linux-test test/linux
+docker run --rm --shm-size=1g -v "$PWD/dist/linux-arm64-unpacked:/app:ro" \
+  -v "$PWD/test/linux:/test:ro" -v /tmp/vizjam-out:/out \
+  -e APP=/app/vizjam -e SCENARIO=1 -e VIZJAM_DEBUG=engine,level -e SECONDS_TO_RUN=58 \
+  vizjam-linux-test bash /test/run.sh
+```
+
+`SCENARIO=1` drives the app with keys (play/pause, next), switches the output device
+mid-song, opens Settings, turns on Open at Login and relaunches, saving screenshots to
+`/out`. `install-deb.sh` and `run-appimage.sh` (mount `dist` at `/pkg`) test the packages
+the way users install them; the AppImage needs `--device /dev/fuse --cap-add SYS_ADMIN`.

@@ -39,17 +39,35 @@ async function checkForUpdate() {
   if (release.draft || release.prerelease || !isNewer(release.tag_name, app.getVersion())) {
     return null;
   }
-  // Prefer the DMG that matches this Mac's chip; fall back to the release page.
-  const arch = process.arch === "arm64" ? "arm64" : "x64";
-  const assets = release.assets || [];
-  const dmg =
-    assets.find((a) => a.name.endsWith(".dmg") && a.name.includes(arch)) ||
-    assets.find((a) => a.name.endsWith(".dmg"));
+  // Prefer the download that matches this computer; fall back to the release page.
+  const asset = pickAsset(release.assets || []);
   return {
     version: String(release.tag_name).replace(/^v/, ""),
-    url: dmg ? dmg.browser_download_url : release.html_url || RELEASES_PAGE,
+    url: asset ? asset.browser_download_url : release.html_url || RELEASES_PAGE,
     notesUrl: release.html_url || RELEASES_PAGE,
   };
 }
 
-module.exports = { checkForUpdate, isNewer, RELEASES_PAGE };
+// Mac: the DMG for this chip. Linux: the same format this copy was installed
+// from (AppImage or .deb), for this architecture.
+function linuxFormat() {
+  if (process.env.APPIMAGE) return ".AppImage";
+  if (process.execPath.startsWith("/opt/")) return ".deb";
+  return ".AppImage";
+}
+function pickAsset(assets, platform = process.platform, arch = process.arch) {
+  const ext = platform === "linux" ? linuxFormat() : ".dmg";
+  const archNames = arch === "arm64" ? ["arm64", "aarch64"] : ["x64", "x86_64", "amd64"];
+  const ofType = assets.filter((a) => a.name.endsWith(ext));
+  return ofType.find((a) => archNames.some((n) => a.name.includes(n))) || (platform === "linux" ? null : ofType[0]) || null;
+}
+
+/** One line on how to install a downloaded update. */
+function installHint(platform = process.platform) {
+  if (platform !== "linux") return "Download the new version, then drag it into Applications to replace this one.";
+  return linuxFormat() === ".deb"
+    ? "Download the new package and open it to install the update."
+    : "Download the new AppImage and use it in place of this one.";
+}
+
+module.exports = { checkForUpdate, isNewer, pickAsset, installHint, RELEASES_PAGE };

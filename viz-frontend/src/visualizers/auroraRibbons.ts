@@ -1,81 +1,111 @@
-import { ALBUM_RADIUS } from "../constants";
 import { Visualizer } from "./types";
-import { colorWithAlpha, drawAlbumDisc, paletteColor } from "./visualizerUtils";
-import { getAudioResponse, sampleSpectrum } from "./audioResponse";
+import { colorWithAlpha, drawAlbumDisc, glowColor } from "./visualizerUtils";
+import { sampleSpectrum } from "./audioResponse";
+
+// Veil: aurora curtains drifting behind the artwork. Each curtain is brightest
+// along its lower edge and fades upward, with faint rays running through it.
+// The spectrum sets each curtain's height across the screen (bass in the
+// middle, treble at the edges); bass hits brighten and lift them evenly.
+
+interface Curtain {
+  offset: number; // vertical position, as a share of the screen height
+  height: number; // as a share of the screen height
+  colorIndex: number;
+  speed: number;
+  phase: number;
+  role: "low" | "mids" | "highs";
+}
+
+const CURTAINS: Curtain[] = [
+  { offset: 0.1, height: 0.34, colorIndex: 1, speed: 0.07, phase: 0.4, role: "low" },
+  { offset: 0.02, height: 0.28, colorIndex: 0, speed: -0.05, phase: 2.2, role: "mids" },
+  { offset: -0.06, height: 0.22, colorIndex: 2, speed: 0.09, phase: 4.1, role: "highs" },
+];
 
 export const auroraRibbonsVisualizer: Visualizer = {
   name: "Spectral Veil",
-  description: "Glasslike veils map the full spectrum into visible traveling motion",
+  description: "Aurora curtains of light, shaped by the spectrum",
   draw: (params) => {
-    const { ctx, canvas, bands, gradientColors } = params;
-    const centerX = canvas.width / 2;
-    const centerY = canvas.height / 2;
+    const { ctx, canvas, music, gradientColors } = params;
+    const width = canvas.width;
+    const height = canvas.height;
+    const centerX = width / 2;
+    const centerY = height / 2;
     const time = performance.now() / 1000;
-    const audio = getAudioResponse(bands);
-    const reach = Math.min(canvas.width * 0.48, 760);
+    const pulse = music.pulse.value;
+    const step = 6;
+    const count = Math.ceil(width / step) + 1;
 
     ctx.save();
     ctx.globalCompositeOperation = "screen";
-    ctx.lineJoin = "round";
 
-    for (let sideIndex = 0; sideIndex < 2; sideIndex += 1) {
-      const direction = sideIndex === 0 ? -1 : 1;
-      for (let layer = 0; layer < 3; layer += 1) {
-        const roleEnergy = layer === 0 ? audio.bass : layer === 1 ? audio.mids : audio.highs;
-        const color = paletteColor(gradientColors, layer + sideIndex);
-        const anchorX = centerX + direction * (ALBUM_RADIUS - 8);
-        const anchorY = centerY + (layer - 1) * 48;
-        const points: Array<{ x: number; y: number; thickness: number }> = [];
-        const segments = 64;
+    for (const curtain of CURTAINS) {
+      const color = glowColor(gradientColors, curtain.colorIndex);
+      const roleEnergy = music[curtain.role];
+      const baseY = centerY + curtain.offset * height;
+      const maxHeight = curtain.height * height;
+      const base: number[] = [];
+      const top: number[] = [];
+      const edges: number[] = [];
 
-        for (let point = 0; point <= segments; point += 1) {
-          const progress = point / segments;
-          const eased = 1 - Math.pow(1 - progress, 1.4);
-          const localFrequency = sampleSpectrum(
-            audio.spectrum,
-            sideIndex === 0 ? 1 - progress : progress
-          );
-          const x = anchorX + direction * eased * reach;
-          const envelope = Math.sin(progress * Math.PI);
-          const traveling = Math.sin(progress * Math.PI * 2.2 - time * (0.42 + layer * 0.12) + layer * 1.75);
-          const detailed = Math.sin(progress * Math.PI * 6 - time * 0.24 + sideIndex) * audio.highs;
-          const amplitude = 13 + roleEnergy * 62 + localFrequency * 48;
-          const y = anchorY + (traveling + detailed * 0.28) * amplitude * envelope;
-          const thickness =
-            (8 + audio.bass * 13 + roleEnergy * 17 + localFrequency * 12) * envelope;
-          points.push({ x, y, thickness });
-        }
-
-        const fill = ctx.createLinearGradient(anchorX, anchorY, anchorX + direction * reach, anchorY);
-        fill.addColorStop(0, colorWithAlpha(color, 0.38 + roleEnergy * 0.2));
-        fill.addColorStop(0.5, colorWithAlpha(paletteColor(gradientColors, layer + 1), 0.14 + roleEnergy * 0.2));
-        fill.addColorStop(1, colorWithAlpha(color, 0));
-
-        ctx.beginPath();
-        points.forEach((point, index) => {
-          if (index === 0) ctx.moveTo(point.x, point.y - point.thickness);
-          else ctx.lineTo(point.x, point.y - point.thickness);
-        });
-        for (let index = points.length - 1; index >= 0; index -= 1) {
-          const point = points[index];
-          ctx.lineTo(point.x, point.y + point.thickness);
-        }
-        ctx.closePath();
-        ctx.fillStyle = fill;
-        ctx.shadowBlur = 9 + roleEnergy * 22;
-        ctx.shadowColor = colorWithAlpha(color, 0.35);
-        ctx.fill();
-
-        ctx.beginPath();
-        points.forEach((point, index) => {
-          if (index === 0) ctx.moveTo(point.x, point.y);
-          else ctx.lineTo(point.x, point.y);
-        });
-        ctx.strokeStyle = colorWithAlpha(color, 0.23 + roleEnergy * 0.52);
-        ctx.lineWidth = 1 + roleEnergy * 2;
-        ctx.stroke();
-
+      for (let i = 0; i < count; i += 1) {
+        const x = i * step;
+        const u = x / width;
+        // Bass at the centre, treble towards both edges.
+        const fromCenter = Math.min(1, Math.abs(x - centerX) / (width / 2));
+        const band = sampleSpectrum(music.spectrum, fromCenter);
+        const edge = Math.pow(Math.sin(Math.PI * u), 0.7);
+        const sway =
+          Math.sin(u * 5.1 + time * curtain.speed * 6 + curtain.phase) * 0.045 +
+          Math.sin(u * 11.3 - time * curtain.speed * 9 + curtain.phase * 2) * 0.015;
+        const y = baseY + sway * height;
+        const h = maxHeight * edge * (0.25 + 0.55 * band + 0.2 * roleEnergy + 0.14 * pulse);
+        base.push(y);
+        top.push(y - h);
+        edges.push(edge);
       }
+
+      // The curtain: bright at its lower edge, fading upward.
+      const gradient = ctx.createLinearGradient(0, baseY + 0.03 * height, 0, baseY - maxHeight);
+      const strength = 0.15 + roleEnergy * 0.16 + pulse * 0.1;
+      gradient.addColorStop(0, colorWithAlpha(color, 0));
+      gradient.addColorStop(0.08, colorWithAlpha(color, strength));
+      gradient.addColorStop(0.45, colorWithAlpha(color, strength * 0.35));
+      gradient.addColorStop(1, colorWithAlpha(color, 0));
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.moveTo(0, base[0]);
+      for (let i = 1; i < count; i += 1) ctx.lineTo(i * step, base[i] + 8 * edges[i]);
+      for (let i = count - 1; i >= 0; i -= 1) ctx.lineTo(i * step, top[i]);
+      ctx.closePath();
+      ctx.fill();
+
+      // Rays: faint vertical threads that drift sideways through the curtain.
+      ctx.strokeStyle = colorWithAlpha(color, 0.035 + music.highs * 0.05 + pulse * 0.03);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      const drift = (time * curtain.speed * 40) % 11;
+      for (let i = 0; i < count; i += 2) {
+        const x = i * step + drift;
+        const index = Math.min(count - 1, Math.round(x / step));
+        const reachUp = 0.55 + 0.45 * Math.sin(i * 1.7 + curtain.phase);
+        ctx.moveTo(x, base[index]);
+        ctx.lineTo(x, base[index] - (base[index] - top[index]) * reachUp);
+      }
+      ctx.stroke();
+
+      // The bright lower edge.
+      ctx.strokeStyle = colorWithAlpha(color, 0.25 + roleEnergy * 0.25 + pulse * 0.2);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let i = 0; i < count; i += 1) {
+        const x = i * step;
+        const fade = Math.pow(Math.sin(Math.PI * (x / width)), 1.5);
+        if (fade < 0.02) continue;
+        if (i === 0) ctx.moveTo(x, base[i]);
+        else ctx.lineTo(x, base[i]);
+      }
+      ctx.stroke();
     }
     ctx.restore();
 

@@ -1,23 +1,18 @@
 import { Visualizer } from "./types";
 import { radialBarsVisualizer } from "./radialBars";
-import { lineWaveVisualizer } from "./lineWave";
-import { fluidShapesVisualizer } from "./fluidShapes";
 import { auroraRibbonsVisualizer } from "./auroraRibbons";
 import { topographicEchoesVisualizer } from "./topographicEchoes";
 import { orbitalSystemVisualizer } from "./orbitalSystem";
-import { spectrumCascadeVisualizer } from "./spectrumCascade";
 
+// Shown in this order in Settings, and cycled in this order with V.
 export const VISUALIZERS: Record<string, Visualizer> = {
-  fluidShapes: fluidShapesVisualizer,
-  auroraRibbons: auroraRibbonsVisualizer,
-  topographicEchoes: topographicEchoesVisualizer,
   orbitalSystem: orbitalSystemVisualizer,
-  spectrumCascade: spectrumCascadeVisualizer,
   radialBars: radialBarsVisualizer,
-  lineWave: lineWaveVisualizer,
+  topographicEchoes: topographicEchoesVisualizer,
+  auroraRibbons: auroraRibbonsVisualizer,
 };
 
-export const DEFAULT_VISUALIZER = "fluidShapes";
+export const DEFAULT_VISUALIZER = "orbitalSystem";
 
 export function getVisualizer(id: string): Visualizer {
   return VISUALIZERS[id] || VISUALIZERS[DEFAULT_VISUALIZER];

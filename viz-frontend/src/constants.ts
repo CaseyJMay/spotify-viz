@@ -23,14 +23,10 @@ export const DEBOUNCE_MS = 0;
 export const MIN_THRESHOLD = 25;
 export const BASS_BUCKET_INDICES = [1, 2, 3, 4, 5];
 
-// Bass thump constants
-export const BASS_THUMP_DURATION = 100;
-export const BASS_THUMP_SCALE_MIN = 0.9;
-
-// Ripple constants
-export const RIPPLE_LIFETIME = 1000;
-export const RIPPLE_OPACITY = 0.3;
-export const RIPPLE_LINE_WIDTH = 8;
+// Light rings: how long each ring takes to travel out and fade.
+export const RIPPLE_LIFETIME = 1800;
+// At most this many rings at once (busy tracks would otherwise stack them up).
+export const RIPPLE_MAX = 5;
 
 // Piano particle constants
 // Piano notes range from ~30 Hz (A0) to ~4200 Hz (C8)

@@ -1,279 +1,283 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  FunLabExample,
-  FunLabExpectedKind,
-  FunLabRating,
-  FunLabTrigger,
-  FunModeLabController,
-} from "../hooks/useFunModeLab";
+import React, { useEffect, useRef, useState } from "react";
+import type { FunLabExample, FunLabRating, FunLabTrigger, FunModeLabController } from "../hooks/useFunModeLab";
 import type { CaptureStatus } from "../hooks/useAudioCapture";
-import type { FunAssetKind } from "../funMode/assets";
+import { FUN_ASSETS, type FunAsset } from "../funMode/assets";
+import { onMusicFrame } from "../audio/live";
+import { playFunGif } from "./FunMode";
 import "./FunModeLab.css";
+
+// Training Fun Mode: tap a GIF the moment the music deserves one. Each tap
+// plays it (rave and all) and saves the 20 s that led up to it, so the
+// detector can learn what a real drop or swell looks like.
 
 interface FunModeLabProps {
   lab: FunModeLabController;
   captureStatus: CaptureStatus;
-  funModeEnabled: boolean;
-  onEnableFunMode: () => void;
 }
 
-const EXPECTED: Array<{ kind: FunLabExpectedKind; label: string }> = [
-  { kind: "bass", label: "Bass" },
-  { kind: "groove", label: "Groove" },
-  { kind: "fast", label: "Fast" },
-  { kind: "cute", label: "Cute" },
-  { kind: "none", label: "Nothing" },
+const GIFS: FunAsset[] = [...FUN_ASSETS["high-energy"], ...FUN_ASSETS.bass];
+/** The first nine have number keys; the rest are a scroll away. */
+const KEYED = Math.min(9, GIFS.length);
+
+const RATINGS: Array<{ rating: FunLabRating; label: string }> = [
+  { rating: "good", label: "Spot on" },
+  { rating: "early", label: "Too early" },
+  { rating: "late", label: "Too late" },
+  { rating: "false", label: "Shouldn’t have" },
 ];
 
-function expectedForDetected(kind: FunAssetKind): FunLabExpectedKind {
-  if (kind === "dance") return "groove";
-  if (kind === "high-energy") return "fast";
-  return kind;
-}
+const SECTION_NAMES: Record<string, string> = {
+  silent: "Silence",
+  calm: "Calm",
+  steady: "Steady",
+  build: "Building",
+  drop: "Drop",
+  breakdown: "Breakdown",
+};
 
-function closeLab(): void {
+function closeTraining(): void {
   const url = new URL(window.location.href);
   url.searchParams.delete("__funLab");
+  url.searchParams.delete("train");
   window.location.href = url.toString();
 }
 
-function formatTime(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(new Date(value));
+function formatSongTime(ms: number | null): string {
+  if (ms === null) return "";
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-const ExampleTimeline: React.FC<{ example: FunLabExample }> = ({ example }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+/** What the engine hears right now, a few times a second. */
+function useLiveReadout() {
+  const [readout, setReadout] = useState({ bpm: 0, locked: false, section: "silent", tension: 0 });
+  useEffect(() => {
+    let last = 0;
+    return onMusicFrame((music) => {
+      const now = performance.now();
+      if (now - last < 250) return;
+      last = now;
+      setReadout({
+        bpm: Math.round(music.beat.bpm),
+        locked: music.beat.locked,
+        section: music.section.kind,
+        tension: music.section.tension,
+      });
+    });
+  }, []);
+  return readout;
+}
 
+/** Loudness and build-up tension across a saved clip, with the mark. */
+const MomentTimeline: React.FC<{ example: FunLabExample }> = ({ example }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    const width = canvas.width;
-    const height = canvas.height;
-    context.fillStyle = "#07090f";
-    context.fillRect(0, 0, width, height);
-
-    const heatTop = 38;
-    const heatHeight = height - heatTop;
-    for (const frame of example.frames) {
-      const x = Math.max(0, Math.min(width - 1, (frame.offsetMs / example.durationMs) * width));
-      const nextWidth = Math.max(2, width / Math.max(1, example.frames.length));
-      frame.bands.forEach((level, index) => {
-        const strength = Math.max(0, Math.min(1, level / 65));
-        const red = Math.round(40 + strength * 215);
-        const green = Math.round(35 + strength * 120);
-        const blue = Math.round(80 + (1 - strength) * 100);
-        context.fillStyle = `rgba(${red},${green},${blue},${0.15 + strength * 0.85})`;
-        const y = heatTop + (24 - index) * (heatHeight / 25);
-        context.fillRect(x, y, nextWidth, heatHeight / 25 + 1);
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const { width, height } = canvas;
+    ctx.clearRect(0, 0, width, height);
+    const x = (offset: number) => (offset / Math.max(1, example.durationMs)) * width;
+    const line = (value: (frame: FunLabExample["frames"][number]) => number, color: string, fill?: string) => {
+      ctx.beginPath();
+      example.frames.forEach((frame, index) => {
+        const y = height - 4 - Math.max(0, Math.min(1, value(frame))) * (height - 8);
+        if (index === 0) ctx.moveTo(x(frame.offsetMs), y);
+        else ctx.lineTo(x(frame.offsetMs), y);
       });
+      if (fill && example.frames.length) {
+        ctx.lineTo(x(example.frames[example.frames.length - 1].offsetMs), height);
+        ctx.lineTo(x(example.frames[0].offsetMs), height);
+        ctx.fillStyle = fill;
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    };
+    line((frame) => frame.telemetry.energy, "", "rgba(244, 241, 236, 0.16)");
+    line((frame) => frame.telemetry.tension ?? 0, "rgba(142, 155, 255, 0.95)");
+    for (const frame of example.frames) {
       if (frame.moment) {
-        context.fillStyle = "#ffcf56";
-        context.fillRect(x - 2, 0, 4, heatTop);
+        ctx.fillStyle = "rgba(255, 217, 232, 0.9)";
+        ctx.fillRect(x(frame.offsetMs) - 1, 0, 2, height);
       }
     }
-
-    const markerX = (example.markerOffsetMs / example.durationMs) * width;
-    context.strokeStyle = "#ffffff";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(markerX, 0);
-    context.lineTo(markerX, height);
-    context.stroke();
-
-    if (!example.audio) return;
-    let cancelled = false;
-    const audioContext = new AudioContext();
-    void example.audio.arrayBuffer()
-      .then((buffer) => audioContext.decodeAudioData(buffer))
-      .then((decoded) => {
-        if (cancelled) return;
-        const samples = decoded.getChannelData(0);
-        context.strokeStyle = "rgba(126, 231, 255, 0.9)";
-        context.lineWidth = 1;
-        context.beginPath();
-        for (let x = 0; x < width; x += 1) {
-          const from = Math.floor((x / width) * samples.length);
-          const to = Math.max(from + 1, Math.floor(((x + 1) / width) * samples.length));
-          let peak = 0;
-          for (let index = from; index < to; index += 1) peak = Math.max(peak, Math.abs(samples[index]));
-          const y = 19 - peak * 17;
-          if (x === 0) context.moveTo(x, y);
-          else context.lineTo(x, y);
-        }
-        context.stroke();
-      })
-      .catch(() => {})
-      .finally(() => void audioContext.close());
-    return () => {
-      cancelled = true;
-      void audioContext.close();
-    };
+    ctx.fillStyle = "rgba(158, 230, 193, 1)";
+    ctx.fillRect(x(example.markerOffsetMs) - 1, 0, 2, height);
   }, [example]);
-
-  return <canvas className="fun-lab-timeline" ref={canvasRef} width={720} height={112} />;
+  return <canvas ref={canvasRef} className="train-timeline" width={560} height={64} />;
 };
 
-const AudioPlayer: React.FC<{ audio: Blob | null }> = ({ audio }) => {
-  const url = useMemo(() => audio ? URL.createObjectURL(audio) : "", [audio]);
-  useEffect(() => () => {
-    if (url) URL.revokeObjectURL(url);
-  }, [url]);
-  return audio
-    ? <audio className="fun-lab-audio" controls preload="metadata" src={url} />
-    : <p className="fun-lab-muted">No audio was available for this marker.</p>;
-};
-
-const TriggerCard: React.FC<{
-  trigger: FunLabTrigger;
-  onRate: (rating: FunLabRating, expected: FunLabExpectedKind) => void;
-}> = ({ trigger, onRate }) => {
-  const [expected, setExpected] = useState<FunLabExpectedKind>(expectedForDetected(trigger.moment.kind));
+const SavedMoment: React.FC<{ example: FunLabExample; onDelete: () => void }> = ({ example, onDelete }) => {
+  const rating = RATINGS.find((item) => item.rating === example.rating)?.label;
   return (
-    <article className={"fun-lab-trigger" + (trigger.rated ? " fun-lab-trigger--rated" : "")}>
-      <div>
-        <strong>{trigger.moment.kind}</strong>
-        <span>{trigger.moment.reason} · {trigger.moment.tempoBpm || "—"} BPM</span>
+    <li className="train-saved">
+      {example.gif ? <img src={example.gif} alt="" /> : <span className="train-saved-auto">auto</span>}
+      <div className="train-saved-body">
+        <div className="train-saved-title">
+          <strong>{example.song?.title ?? "Unknown song"}</strong>
+          <span>
+            {formatSongTime(example.songPositionMs)}
+            {example.source === "rated" ? ` · VizJam’s pick: ${rating}` : " · your pick"}
+          </span>
+        </div>
+        <MomentTimeline example={example} />
       </div>
-      <select value={expected} onChange={(event) => setExpected(event.target.value as FunLabExpectedKind)} disabled={trigger.rated}>
-        {EXPECTED.map(({ kind, label }) => <option value={kind} key={kind}>Expected: {label}</option>)}
-      </select>
-      <div className="fun-lab-rating-row">
-        {(["correct", "wrong", "early", "late", "weak"] as FunLabRating[]).map((rating) => (
-          <button type="button" key={rating} disabled={trigger.rated} onClick={() => onRate(rating, expected)}>{rating}</button>
-        ))}
-      </div>
-    </article>
+      <button type="button" className="train-text-button" onClick={onDelete} aria-label="Delete this moment">Delete</button>
+    </li>
   );
 };
 
-const ExampleCard: React.FC<{
-  example: FunLabExample;
-  onDelete: () => void;
-  replay: FunModeLabController["replayExample"];
-}> = ({ example, onDelete, replay }) => {
-  const [replayText, setReplayText] = useState("");
-  const detected = example.detected
-    ? `${example.detected.kind} / ${example.detected.reason}`
-    : "none at marker";
+const TriggerPrompt: React.FC<{ trigger: FunLabTrigger; onRate: (rating: FunLabRating) => void }> = ({ trigger, onRate }) => (
+  <div className={"train-trigger" + (trigger.rated ? " is-rated" : "")}>
+    <span className="train-trigger-label">
+      VizJam fired on a <em>{trigger.moment.reason === "drop" ? "drop" : "release"}</em>
+    </span>
+    <div className="train-trigger-buttons">
+      {RATINGS.map(({ rating, label }) => (
+        <button
+          type="button"
+          key={rating}
+          className={"train-chip" + (trigger.rated === rating ? " is-picked" : "")}
+          disabled={trigger.rated !== null}
+          onClick={() => onRate(rating)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
+export const FunModeLab: React.FC<FunModeLabProps> = ({ lab, captureStatus }) => {
+  const readout = useLiveReadout();
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [flashed, setFlashed] = useState<string | null>(null);
+  const listening = captureStatus === "capturing" && lab.audioReady;
+  const latestTrigger = lab.recentTriggers.find((trigger) => !trigger.rated) ?? null;
+
+  const mark = (gif: string) => {
+    if (!listening) return;
+    lab.markMoment(gif);
+    playFunGif(gif);
+    setFlashed(gif);
+    window.setTimeout(() => setFlashed((current) => (current === gif ? null : current)), 600);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const index = Number(event.key) - 1;
+      if (index >= 0 && index < KEYED) {
+        event.preventDefault();
+        mark(GIFS[index].src);
+      } else if (event.key === "Escape" && reviewOpen) {
+        setReviewOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   return (
-    <article className="fun-lab-example">
-      <header>
-        <div>
-          <strong>Expected: {example.expected}</strong>
-          <span>{formatTime(example.createdAt)} · detected {detected}</span>
-          {example.song && <span>{example.song.title} · {example.song.artists}</span>}
-        </div>
-        {example.rating && <span className="fun-lab-pill">{example.rating}</span>}
-      </header>
-      <ExampleTimeline example={example} />
-      <AudioPlayer audio={example.audio} />
-      <div className="fun-lab-example-actions">
-        <button type="button" onClick={() => {
-          const result = replay(example);
-          setReplayText(result.moments.length
-            ? result.moments.map(({ offsetMs, moment }) => `${(offsetMs / 1000).toFixed(1)}s ${moment.kind}`).join(", ")
-            : "No isolated replay trigger");
-        }}>Replay features</button>
-        <button type="button" className="fun-lab-danger" onClick={onDelete}>Delete</button>
-      </div>
-      {replayText && <p className="fun-lab-replay-result">{replayText}</p>}
-    </article>
-  );
-};
-
-export const FunModeLab: React.FC<FunModeLabProps> = ({
-  lab,
-  captureStatus,
-  funModeEnabled,
-  onEnableFunMode,
-}) => {
-  return (
-    <aside className="fun-lab" aria-label="Fun Mode training lab">
-      <header className="fun-lab-header">
-        <div>
-          <p className="fun-lab-eyebrow">LOCAL TRAINING HARNESS</p>
-          <h1>Fun Mode Lab</h1>
-          <p>Audio and labels stay in this browser until you export them.</p>
-        </div>
-        <button type="button" className="fun-lab-close" onClick={closeLab} aria-label="Close Fun Mode Lab">×</button>
-      </header>
-
-      <section className="fun-lab-status">
-        <span className={captureStatus === "capturing" && lab.audioReady ? "is-ready" : ""} />
-        {captureStatus !== "capturing"
-          ? "Share a tab with audio to begin"
-          : lab.audioReady
-            ? "Rolling 30-second audio and feature buffer is ready"
-            : "Preparing audio buffer…"}
-      </section>
-
-      {!funModeEnabled && (
-        <button type="button" className="fun-lab-enable" onClick={onEnableFunMode}>Enable Fun Mode analysis</button>
+    <aside className="train" aria-label="Train Fun Mode">
+      {reviewOpen && (
+        <section className="train-review" aria-label="Saved moments">
+          <header>
+            <h2>Saved moments <span>{lab.examples.length}</span></h2>
+            <div className="train-review-actions">
+              <button type="button" className="train-chip" disabled={!lab.examples.length} onClick={() => void lab.exportExamples()}>
+                Export for Claude
+              </button>
+              <button
+                type="button"
+                className="train-text-button"
+                disabled={!lab.examples.length}
+                onClick={() => {
+                  if (window.confirm("Delete every saved moment?")) void lab.clearExamples();
+                }}
+              >
+                Clear all
+              </button>
+            </div>
+          </header>
+          <p className="train-legend">
+            <i className="is-energy" /> loudness <i className="is-tension" /> build-up <i className="is-mark" /> your mark{" "}
+            <i className="is-auto" /> VizJam fired
+          </p>
+          {lab.examples.length === 0 ? (
+            <p className="train-empty">Nothing saved yet. Tap a GIF while a song plays.</p>
+          ) : (
+            <ul>
+              {lab.examples.map((example) => (
+                <SavedMoment key={example.id} example={example} onDelete={() => void lab.deleteExample(example.id)} />
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
-      <section className="fun-lab-section">
-        <div className="fun-lab-section-title">
-          <h2>What should happen now?</h2>
-          {lab.pendingCount > 0 && <span>{lab.pendingCount} clip{lab.pendingCount === 1 ? "" : "s"} finishing…</span>}
-        </div>
-        <p className="fun-lab-help">Press at the musical moment. The lab saves five seconds before and after.</p>
-        <div className="fun-lab-label-grid">
-          {EXPECTED.map(({ kind, label }) => (
-            <button type="button" key={kind} className={`fun-lab-label fun-lab-label--${kind}`} onClick={() => lab.markExpected(kind)} disabled={!funModeEnabled}>
-              {label}
+      <div className="train-dock">
+        <header className="train-head">
+          <div className="train-title">
+            <span className={"train-dot" + (listening ? " is-live" : "")} />
+            <h1>
+              Train <em>Fun Mode</em>
+            </h1>
+          </div>
+          <div className="train-readout" aria-live="off">
+            {listening ? (
+              <>
+                <span>{readout.locked && readout.bpm ? `${readout.bpm} BPM` : "Finding the beat"}</span>
+                <span>{SECTION_NAMES[readout.section] ?? readout.section}</span>
+                <span className="train-tension" title="How much the song has been building">
+                  build-up
+                  <span className="train-tension-track">
+                    <b style={{ width: `${Math.round(readout.tension * 100)}%` }} />
+                  </span>
+                </span>
+              </>
+            ) : (
+              <span>{captureStatus === "capturing" ? "Getting ready…" : "Play some music to start"}</span>
+            )}
+          </div>
+          <div className="train-head-actions">
+            <button type="button" className="train-chip" onClick={() => setReviewOpen((open) => !open)} aria-expanded={reviewOpen}>
+              {lab.pendingCount > 0 ? "Saving…" : "Saved"} <b>{lab.examples.length + lab.pendingCount}</b>
+            </button>
+            <button type="button" className="ag-icon-button train-close" onClick={closeTraining} aria-label="Close training">
+              ×
+            </button>
+          </div>
+        </header>
+
+        <p className="train-hint">
+          Tap a GIF <strong>the moment</strong> the music deserves one, or press <kbd>1</kbd>–<kbd>{KEYED}</kbd>. Scroll for all {GIFS.length}.
+          The 20 seconds before it are saved.
+        </p>
+
+        <div className="train-gifs">
+          {GIFS.map((gif, index) => (
+            <button
+              type="button"
+              key={gif.src}
+              className={"train-gif" + (flashed === gif.src ? " is-flashed" : "")}
+              onClick={() => mark(gif.src)}
+              disabled={!listening}
+              aria-label={index < KEYED ? `${gif.label} (${index + 1})` : gif.label}
+              title={gif.label}
+            >
+              <img src={gif.src} alt="" draggable={false} loading="lazy" decoding="async" />
+              {index < KEYED && <span>{index + 1}</span>}
             </button>
           ))}
         </div>
-      </section>
 
-      <section className="fun-lab-section">
-        <div className="fun-lab-section-title">
-          <h2>Recent GIF triggers</h2>
-          <span>Rate what the director did</span>
-        </div>
-        <div className="fun-lab-trigger-list">
-          {lab.recentTriggers.length === 0 && <p className="fun-lab-empty">No triggers in this lab session yet.</p>}
-          {lab.recentTriggers.map((trigger) => (
-            <TriggerCard
-              trigger={trigger}
-              key={trigger.id}
-              onRate={(rating, expected) => lab.rateTrigger(trigger, rating, expected)}
-            />
-          ))}
-        </div>
-      </section>
-
-      <section className="fun-lab-section fun-lab-library">
-        <div className="fun-lab-section-title">
-          <h2>Saved examples</h2>
-          <span>{lab.examples.length} local</span>
-        </div>
-        <div className="fun-lab-library-actions">
-          <button type="button" onClick={() => void lab.exportExamples()} disabled={lab.examples.length === 0}>Export session</button>
-          <button type="button" className="fun-lab-danger" disabled={lab.examples.length === 0} onClick={() => {
-            if (window.confirm("Delete every locally saved Fun Mode example?")) void lab.clearExamples();
-          }}>Clear all</button>
-        </div>
-        {lab.error && <p className="fun-lab-error">{lab.error}</p>}
-        <div className="fun-lab-example-list">
-          {lab.examples.length === 0 && <p className="fun-lab-empty">Your labeled clips will appear here.</p>}
-          {lab.examples.map((example) => (
-            <ExampleCard
-              example={example}
-              key={example.id}
-              replay={lab.replayExample}
-              onDelete={() => void lab.deleteExample(example.id)}
-            />
-          ))}
-        </div>
-      </section>
+        {latestTrigger && <TriggerPrompt trigger={latestTrigger} onRate={(rating) => lab.rateTrigger(latestTrigger, rating)} />}
+        {lab.error && <p className="train-error">{lab.error}</p>}
+      </div>
     </aside>
   );
 };
-

@@ -1,6 +1,12 @@
 // Reads the current track from the Spotify desktop app and sends playback
 // commands, using Spotify's built-in AppleScript support. macOS asks the user
 // once ("VizJam wants access to control Spotify").
+//
+// On Linux the same API comes from spotify-linux.cjs, which uses MPRIS.
+if (process.platform === "linux") {
+  module.exports = require("./spotify-linux.cjs");
+  return;
+}
 const { execFile } = require("node:child_process");
 
 const SEP = "\u001f";

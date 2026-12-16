@@ -5,12 +5,19 @@ import {
   type FunDirectorTelemetry,
   type FunMoment,
 } from "../funMode/director";
+import { MusicEngine } from "../audio/engine";
 import type { FunLabObservation } from "../funMode/labTypes";
-import type { Bands, Song } from "../types";
+import type { Song } from "../types";
 import type { PcmCaptureListener } from "./useAudioCapture";
 
-export type FunLabExpectedKind = "bass" | "groove" | "fast" | "cute" | "none";
-export type FunLabRating = "correct" | "wrong" | "early" | "late" | "weak";
+// Fun Mode training. While a song plays, the person marks the moments that
+// deserve a GIF (and which one), and rates the moments VizJam picks itself.
+// Each mark saves the 20 s that led up to it and 5 s after: the audio, plus
+// every frame of the engine's analysis. Exported, these show what the music
+// looks like before a drop or a swell, so the detector can learn from them.
+
+/** How the person judged a moment VizJam fired on its own. */
+export type FunLabRating = "good" | "early" | "late" | "false";
 
 export interface FunLabFrame {
   offsetMs: number;
@@ -23,13 +30,18 @@ export interface FunLabFrame {
 export interface FunLabExample {
   id: string;
   createdAt: string;
-  source: "expected" | "rated-trigger";
-  expected: FunLabExpectedKind;
+  /** "marked": the person said "here!"; "rated": they judged VizJam's own pick. */
+  source: "marked" | "rated";
+  /** The GIF they chose for the moment (null for a rated pick with no GIF chosen). */
+  gif: string | null;
   rating?: FunLabRating;
   detected: FunMoment | null;
   song: Pick<Song, "title" | "artists"> | null;
+  /** Where the mark falls in the clip. */
   markerOffsetMs: number;
   durationMs: number;
+  /** Position in the song at the mark, when the Mac app knows it. */
+  songPositionMs: number | null;
   audio: Blob | null;
   audioSampleRate: number;
   frames: FunLabFrame[];
@@ -39,7 +51,7 @@ export interface FunLabTrigger {
   id: string;
   at: number;
   moment: FunMoment;
-  rated: boolean;
+  rated: FunLabRating | null;
 }
 
 export interface FunLabReplayResult {
@@ -61,18 +73,21 @@ interface PendingExample {
   id: string;
   markerAt: number;
   source: FunLabExample["source"];
-  expected: FunLabExpectedKind;
+  gif: string | null;
   rating?: FunLabRating;
   detected: FunMoment | null;
   song: Pick<Song, "title" | "artists"> | null;
+  songPositionMs: number | null;
 }
 
 const DB_NAME = "vizjam-fun-mode-lab";
-const DB_VERSION = 1;
-const STORE_NAME = "examples";
-const PRE_ROLL_MS = 5000;
-const POST_ROLL_MS = 5000;
-const RETENTION_MS = 30000;
+// Version 2 keeps marked moments in their own store; the old Lab's examples
+// (Bass/Groove/Fast/Cute labels) are left where they were.
+const DB_VERSION = 2;
+const STORE_NAME = "moments";
+export const PRE_ROLL_MS = 20000;
+export const POST_ROLL_MS = 5000;
+const RETENTION_MS = PRE_ROLL_MS + POST_ROLL_MS + 5000;
 const EXPORT_SAMPLE_RATE = 16000;
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -85,7 +100,7 @@ function openDatabase(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Could not open the lab database."));
+    request.onerror = () => reject(request.error ?? new Error("Could not open the training database."));
   });
 }
 
@@ -99,40 +114,18 @@ async function readExamples(): Promise<FunLabExample[]> {
     };
     request.onerror = () => {
       database.close();
-      reject(request.error ?? new Error("Could not read lab examples."));
+      reject(request.error ?? new Error("Could not read saved moments."));
     };
   });
 }
 
-async function writeExample(example: FunLabExample): Promise<void> {
+async function change(run: (store: IDBObjectStore) => void): Promise<void> {
   const database = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).put(example);
+    run(transaction.objectStore(STORE_NAME));
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error("Could not save the lab example."));
-  });
-  database.close();
-}
-
-async function removeExample(id: string): Promise<void> {
-  const database = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).delete(id);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error("Could not delete the lab example."));
-  });
-  database.close();
-}
-
-async function removeAllExamples(): Promise<void> {
-  const database = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).clear();
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error("Could not clear lab examples."));
+    transaction.onerror = () => reject(transaction.error ?? new Error("Could not save the moment."));
   });
   database.close();
 }
@@ -141,14 +134,6 @@ function makeId(): string {
   return typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function bandArray(bands: Bands): number[] {
-  return Array.from({ length: 25 }, (_, index) => bands[`bucket${index + 1}`] ?? 0);
-}
-
-function bandsFromArray(values: number[]): Bands {
-  return Object.fromEntries(values.map((value, index) => [`bucket${index + 1}`, value]));
 }
 
 function concatenateAudio(chunks: AudioChunk[], from: number, to: number): { samples: Float32Array; sampleRate: number } {
@@ -228,14 +213,12 @@ async function blobToBase64(blob: Blob | null): Promise<string | null> {
 }
 
 export function replayFunLabExample(example: FunLabExample): FunLabReplayResult {
+  // Run the recorded bands back through a fresh engine, then the director.
+  const engine = new MusicEngine();
   const state = createFunDirectorState(-60000);
-  state.lastMomentAt = -60000;
-  state.lastBassAt = -60000;
-  state.lastDanceAt = -60000;
-  state.lastCuteAt = -60000;
   const moments: FunLabReplayResult["moments"] = [];
   for (const frame of example.frames) {
-    const moment = updateFunDirector(state, bandsFromArray(frame.bands), frame.offsetMs);
+    const moment = updateFunDirector(state, engine.update(frame.bands, frame.offsetMs), frame.offsetMs);
     if (moment) moments.push({ offsetMs: frame.offsetMs, moment });
   }
   return { moments };
@@ -258,18 +241,24 @@ export function useFunModeLab(
   const songRef = useRef(song);
   songRef.current = song;
 
-  const refresh = useCallback(async () => {
-    if (!enabled) return;
-    try {
-      setExamples(await readExamples());
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    }
-  }, [enabled]);
+  /** The song, and where in it `at` was (rated picks are rated a while after they fire). */
+  const songInfo = (at: number) => {
+    const current = songRef.current;
+    if (!current) return { song: null, songPositionMs: null };
+    // progress is a 0..1 fraction of the track; duration (seconds) is known in the Mac app.
+    const nowMs = current.progress >= 0 && current.duration ? current.progress * current.duration * 1000 : null;
+    return {
+      song: { title: current.title, artists: current.artists },
+      songPositionMs: nowMs === null ? null : Math.max(0, Math.round(nowMs - (performance.now() - at))),
+    };
+  };
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!enabled) return;
+    readExamples()
+      .then(setExamples)
+      .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled || !captureStream?.getAudioTracks().length) {
@@ -279,14 +268,9 @@ export function useFunModeLab(
     audioChunksRef.current = [];
     const unsubscribe = subscribePcm((chunk) => {
       const startedAt = chunk.endedAt - (chunk.samples.length / chunk.sampleRate) * 1000;
-      audioChunksRef.current.push({
-        startedAt,
-        endedAt: chunk.endedAt,
-        samples: chunk.samples,
-        sampleRate: chunk.sampleRate,
-      });
+      audioChunksRef.current.push({ startedAt, endedAt: chunk.endedAt, samples: chunk.samples, sampleRate: chunk.sampleRate });
       const cutoff = chunk.endedAt - RETENTION_MS;
-      audioChunksRef.current = audioChunksRef.current.filter((audioChunk) => audioChunk.endedAt >= cutoff);
+      while (audioChunksRef.current.length && audioChunksRef.current[0].endedAt < cutoff) audioChunksRef.current.shift();
     });
     setAudioReady(true);
     return () => {
@@ -299,18 +283,18 @@ export function useFunModeLab(
     if (!enabled) return;
     framesRef.current.push({
       at: observation.at,
-      bands: bandArray(observation.bands),
+      bands: observation.bands,
       tempoBpm: observation.tempoBpm,
       telemetry: { ...observation.telemetry },
       moment: observation.moment ? { ...observation.moment } : null,
     });
     const cutoff = observation.at - RETENTION_MS;
-    framesRef.current = framesRef.current.filter((frame) => frame.at >= cutoff);
+    while (framesRef.current.length && framesRef.current[0].at < cutoff) framesRef.current.shift();
     if (observation.moment) {
       setRecentTriggers((current) => [
-        { id: makeId(), at: observation.at, moment: { ...observation.moment! }, rated: false },
+        { id: makeId(), at: observation.at, moment: { ...observation.moment! }, rated: null },
         ...current,
-      ].slice(0, 8));
+      ].slice(0, 4));
     }
   }, [enabled]);
 
@@ -320,37 +304,41 @@ export function useFunModeLab(
     const raw = concatenateAudio(audioChunksRef.current, from, to);
     const downsampled = resample(raw.samples, raw.sampleRate, EXPORT_SAMPLE_RATE);
     const audio = downsampled.length ? encodeWav(downsampled, EXPORT_SAMPLE_RATE) : null;
+    // A song may have been playing for less than the full lead-up.
+    const firstAt = framesRef.current.find((frame) => frame.at >= from)?.at ?? pending.markerAt;
+    const clipStart = Math.max(from, firstAt);
+    // At most 60 frames a second (fast displays analyse at 120), to keep exports small.
+    let lastKept = -Infinity;
     const frames = framesRef.current
-      .filter((frame) => frame.at >= from && frame.at <= to)
+      .filter((frame) => {
+        if (frame.at < clipStart || frame.at > to || frame.at - lastKept < 15) return false;
+        lastKept = frame.at;
+        return true;
+      })
       .map((frame) => ({
-        offsetMs: Math.round(frame.at - from),
-        bands: frame.bands,
+        offsetMs: Math.round(frame.at - clipStart),
+        bands: frame.bands.map((value) => Math.round(value * 100) / 100),
         tempoBpm: frame.tempoBpm,
         telemetry: frame.telemetry,
         moment: frame.moment,
       }));
-    const nearestDetectedFrame = frames
-      .filter((frame) => frame.moment)
-      .sort((a, b) => Math.abs(a.offsetMs - PRE_ROLL_MS) - Math.abs(b.offsetMs - PRE_ROLL_MS))[0];
-    const observedAtMarker = nearestDetectedFrame && Math.abs(nearestDetectedFrame.offsetMs - PRE_ROLL_MS) <= 1000
-      ? nearestDetectedFrame.moment
-      : null;
     const example: FunLabExample = {
       id: pending.id,
       createdAt: new Date(Date.now() - (performance.now() - pending.markerAt)).toISOString(),
       source: pending.source,
-      expected: pending.expected,
+      gif: pending.gif,
       ...(pending.rating ? { rating: pending.rating } : {}),
-      detected: pending.detected ?? observedAtMarker,
+      detected: pending.detected,
       song: pending.song,
-      markerOffsetMs: PRE_ROLL_MS,
-      durationMs: PRE_ROLL_MS + POST_ROLL_MS,
+      markerOffsetMs: Math.round(pending.markerAt - clipStart),
+      durationMs: Math.round(to - clipStart),
+      songPositionMs: pending.songPositionMs,
       audio,
       audioSampleRate: audio ? EXPORT_SAMPLE_RATE : 0,
       frames,
     };
     try {
-      await writeExample(example);
+      await change((store) => store.put(example));
       setExamples((current) => [example, ...current]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -362,43 +350,30 @@ export function useFunModeLab(
 
   const queue = useCallback((pending: PendingExample) => {
     if (!enabled) return;
-    const finalizeAt = pending.markerAt + POST_ROLL_MS;
-    const timer = window.setTimeout(() => void finalize(pending), Math.max(0, finalizeAt - performance.now()));
+    const timer = window.setTimeout(() => void finalize(pending), Math.max(0, pending.markerAt + POST_ROLL_MS - performance.now()));
     pendingRef.current.set(pending.id, timer);
     setPendingCount(pendingRef.current.size);
   }, [enabled, finalize]);
 
-  const markExpected = useCallback((expected: FunLabExpectedKind) => {
-    queue({
-      id: makeId(),
-      markerAt: performance.now(),
-      source: "expected",
-      expected,
-      detected: null,
-      song: songRef.current ? { title: songRef.current.title, artists: songRef.current.artists } : null,
-    });
+  /** "This moment deserves this GIF." */
+  const markMoment = useCallback((gif: string) => {
+    const at = performance.now();
+    queue({ id: makeId(), markerAt: at, source: "marked", gif, detected: null, ...songInfo(at) });
   }, [queue]);
 
-  const rateTrigger = useCallback((trigger: FunLabTrigger, rating: FunLabRating, expected: FunLabExpectedKind) => {
-    setRecentTriggers((current) => current.map((item) => item.id === trigger.id ? { ...item, rated: true } : item));
-    queue({
-      id: makeId(),
-      markerAt: trigger.at,
-      source: "rated-trigger",
-      expected,
-      rating,
-      detected: trigger.moment,
-      song: songRef.current ? { title: songRef.current.title, artists: songRef.current.artists } : null,
-    });
+  /** Judge a moment VizJam picked itself. */
+  const rateTrigger = useCallback((trigger: FunLabTrigger, rating: FunLabRating) => {
+    setRecentTriggers((current) => current.map((item) => item.id === trigger.id ? { ...item, rated: rating } : item));
+    queue({ id: makeId(), markerAt: trigger.at, source: "rated", gif: null, rating, detected: trigger.moment, ...songInfo(trigger.at) });
   }, [queue]);
 
   const deleteExample = useCallback(async (id: string) => {
-    await removeExample(id);
+    await change((store) => store.delete(id));
     setExamples((current) => current.filter((example) => example.id !== id));
   }, []);
 
   const clearExamples = useCallback(async () => {
-    await removeAllExamples();
+    await change((store) => store.clear());
     setExamples([]);
   }, []);
 
@@ -408,7 +383,7 @@ export function useFunModeLab(
       audio: await blobToBase64(audio),
     })));
     const payload = {
-      schema: "vizjam-fun-mode-lab/v1",
+      schema: "vizjam-fun-mode-training/v2",
       generatedAt: new Date().toISOString(),
       clipWindowMs: { before: PRE_ROLL_MS, after: POST_ROLL_MS },
       examples: portable,
@@ -416,7 +391,7 @@ export function useFunModeLab(
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `vizjam-fun-lab-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    link.download = `vizjam-training-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -435,7 +410,7 @@ export function useFunModeLab(
     audioReady,
     error,
     observe,
-    markExpected,
+    markMoment,
     rateTrigger,
     deleteExample,
     clearExamples,
@@ -445,4 +420,3 @@ export function useFunModeLab(
 }
 
 export type FunModeLabController = ReturnType<typeof useFunModeLab>;
-

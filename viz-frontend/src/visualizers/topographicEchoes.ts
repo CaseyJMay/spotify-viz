@@ -1,7 +1,8 @@
 import { ALBUM_RADIUS } from "../constants";
 import { Visualizer } from "./types";
-import { colorWithAlpha, drawAlbumDisc, paletteColor } from "./visualizerUtils";
-import { getAudioResponse, sampleSpectrum } from "./audioResponse";
+import { discRadius, drawAlbumDisc, glowColor } from "./visualizerUtils";
+import { pulseShape } from "../audio/engine";
+import { sampleSpectrum } from "./audioResponse";
 
 function traceSmoothLoop(
   ctx: CanvasRenderingContext2D,
@@ -36,26 +37,30 @@ function foldedSpectrum(spectrum: number[], progress: number): number {
 
 export const topographicEchoesVisualizer: Visualizer = {
   name: "Contour Bloom",
-  description: "Seamless contour rings carry distinct frequencies outward from the artwork",
+  description: "Contour lines of light; each bass hit travels outward through them",
   draw: (params) => {
-    const { ctx, canvas, bands, gradientColors } = params;
+    const { ctx, canvas, music, gradientColors } = params;
     const centerX = canvas.width / 2;
     const centerY = canvas.height / 2;
-    const time = performance.now() / 1000;
-    const audio = getAudioResponse(bands);
+    const now = performance.now();
+    const time = now / 1000;
+    const pulse = music.pulse;
+    const inner = discRadius(params);
 
     const ringCount = 7;
     const maxRadius = Math.min(Math.min(canvas.width, canvas.height) * 0.47, ALBUM_RADIUS + 390);
     const spacing = Math.max(25, (maxRadius - ALBUM_RADIUS - 32) / (ringCount - 1));
+    const a = glowColor(gradientColors, 0);
+    const b = glowColor(gradientColors, 2);
     const lineGradient = ctx.createLinearGradient(
       centerX - maxRadius,
       centerY - maxRadius,
       centerX + maxRadius,
       centerY + maxRadius
     );
-    lineGradient.addColorStop(0, colorWithAlpha(paletteColor(gradientColors, 0), 0.82));
-    lineGradient.addColorStop(0.52, "rgba(255,255,255,.54)");
-    lineGradient.addColorStop(1, colorWithAlpha(paletteColor(gradientColors, 2), 0.78));
+    lineGradient.addColorStop(0, a);
+    lineGradient.addColorStop(0.52, "rgb(250, 246, 240)");
+    lineGradient.addColorStop(1, b);
 
     ctx.save();
     ctx.globalCompositeOperation = "screen";
@@ -64,22 +69,23 @@ export const topographicEchoesVisualizer: Visualizer = {
     ctx.lineJoin = "round";
 
     for (let ring = ringCount - 1; ring >= 0; ring -= 1) {
-      const baseRadius =
-        ALBUM_RADIUS + 32 + ring * spacing +
-        audio.bass * (18 + (ringCount - ring) * 2.4) +
-        audio.transient * 20 * (1 - ring / ringCount);
+      const outward = ring / (ringCount - 1);
+      // Each bass hit reaches this ring a little later than the one inside it,
+      // so it reads as a wave leaving the artwork. Same shape every hit.
+      const wave = pulse.level * pulseShape(now - pulse.lastAt - ring * 55) * (1 - outward * 0.5);
+      const baseRadius = inner + 32 + ring * spacing + music.low * (10 + (ringCount - ring) * 2) + wave * 22;
       const innerStrength = 1 - ring / (ringCount + 1);
       const points: Array<{ x: number; y: number }> = [];
-      const samples = 128;
+      const samples = 144;
 
       for (let sample = 0; sample < samples; sample += 1) {
         const progress = sample / samples;
         const angle = progress * Math.PI * 2 + time * 0.014;
-        const frequency = foldedSpectrum(audio.spectrum, progress);
+        const frequency = foldedSpectrum(music.spectrum, progress);
         const broadShape =
-          Math.sin(angle * 2 - time * 0.13 + ring * 0.55) * (3 + audio.mids * 14) +
-          Math.sin(angle * 3 + time * 0.09 - ring * 0.63) * (2 + audio.highs * 8);
-        const frequencyContour = frequency * (44 + innerStrength * 52);
+          Math.sin(angle * 2 - time * 0.13 + ring * 0.55) * (3 + music.mids * 7) +
+          Math.sin(angle * 3 + time * 0.09 - ring * 0.63) * (2 + music.highs * 4);
+        const frequencyContour = frequency * (16 + innerStrength * 26);
         const radius = baseRadius + broadShape + frequencyContour;
         points.push({
           x: centerX + Math.cos(angle) * radius,
@@ -87,12 +93,14 @@ export const topographicEchoesVisualizer: Visualizer = {
         });
       }
 
-      ctx.globalAlpha = 0.22 + innerStrength * 0.38 + audio.amplitude * 0.17;
-      ctx.lineWidth = 1 + innerStrength * 0.8 + audio.highs * 0.5;
-      ctx.shadowBlur = ring <= 1 ? 10 + audio.highs * 12 : 0;
-      ctx.shadowColor = colorWithAlpha(paletteColor(gradientColors, ring), 0.32);
       ctx.beginPath();
       traceSmoothLoop(ctx, points);
+      // A wide faint pass for glow, then the line itself.
+      ctx.globalAlpha = (0.035 + innerStrength * 0.045) * (1 + wave);
+      ctx.lineWidth = 7 + innerStrength * 4;
+      ctx.stroke();
+      ctx.globalAlpha = Math.min(1, 0.1 + innerStrength * 0.3 + music.energy * 0.1 + wave * 0.35);
+      ctx.lineWidth = 0.8 + innerStrength * 0.6 + wave * 0.8;
       ctx.stroke();
     }
     ctx.restore();

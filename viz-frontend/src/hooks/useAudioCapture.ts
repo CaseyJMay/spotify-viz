@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bands } from "../types";
-import { computeBands } from "../audio/buckets";
+import { computeBands, BUCKET_COUNT } from "../audio/buckets";
+import { feedMusic, resetMusic } from "../audio/live";
 import { recordDiagnostic } from "../diagnostics";
-import { getBridge, isDesktopApp } from "../native/bridge";
+import { desktopPlatform, getBridge, isDesktopApp } from "../native/bridge";
+import { openLinuxSystemAudio } from "../native/linuxAudio";
 
 export type CaptureStatus =
   | "idle"
@@ -21,11 +23,12 @@ export type PcmCaptureListener = (chunk: PcmCaptureChunk) => void;
 
 const FFT_SIZE = 2048;
 // Lower smoothing keeps the snappy response of the original raw-FFT pipeline.
-const SMOOTHING_TIME_CONSTANT = 0.5;
+// The music engine does its own smoothing; detection needs the raw spectrum.
+const SMOOTHING_TIME_CONSTANT = 0;
 // Throttle React state updates so the detection hooks/draw effect don't
 // re-render 60x/sec; ~60ms keeps the old WebSocket cadence while removing the
 // network hop and server-side throttle.
-const UPDATE_INTERVAL_MS = 60;
+const UPDATE_INTERVAL_MS = 250;
 
 function isSupported(): boolean {
   return (
@@ -57,6 +60,7 @@ export function useAudioCapture(capturePcm = false) {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const pcmProcessorRef = useRef<ScriptProcessorNode | null>(null);
   const pcmMuteRef = useRef<GainNode | null>(null);
+  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const pcmListenersRef = useRef(new Set<PcmCaptureListener>());
   const dataRef = useRef<Float32Array<ArrayBuffer> | null>(null);
   const rafRef = useRef<number>(0);
@@ -83,6 +87,7 @@ export function useAudioCapture(capturePcm = false) {
       audioCtxRef.current = null;
     }
     analyserRef.current = null;
+    sourceRef.current = null;
     if (pcmProcessorRef.current) pcmProcessorRef.current.onaudioprocess = null;
     pcmProcessorRef.current = null;
     pcmMuteRef.current = null;
@@ -102,14 +107,18 @@ export function useAudioCapture(capturePcm = false) {
     setStatus("requesting");
     setError(null);
     try {
-      // video:true is required for Chrome to surface the audio-sharing option;
-      // we drop the video track immediately since only audio is needed.
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: { systemAudio: "include" } as MediaTrackConstraints,
-      });
-
       const desktop = isDesktopApp();
+      const linux = desktopPlatform() === "linux";
+      // Linux app: loopback of the current output (see native/linuxAudio).
+      // Everywhere else: video:true is required for Chrome to surface the
+      // audio-sharing option; we drop the video track immediately.
+      const stream = linux
+        ? await openLinuxSystemAudio()
+        : await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: { systemAudio: "include" } as MediaTrackConstraints,
+          });
+
       // The desktop app reads track info from Spotify, so the screen video is
       // never needed there. Stop it so macOS isn't recording the display.
       const debug = getBridge()?.debug ?? [];
@@ -121,7 +130,9 @@ export function useAudioCapture(capturePcm = false) {
         recordDiagnostic("capture-no-audio-track");
         setError(
           desktop
-            ? "VizJam couldn't hear your Mac's audio. Check its permission in System Settings › Privacy & Security."
+            ? linux
+              ? "VizJam couldn't hear your computer's audio."
+              : "VizJam couldn't hear your Mac's audio. Check its permission in System Settings › Privacy & Security."
             : 'No audio was shared. Re-share and make sure "Share tab audio" is checked.'
         );
         setStatus("error");
@@ -131,6 +142,7 @@ export function useAudioCapture(capturePcm = false) {
       const source = audioCtx.createMediaStreamSource(
         new MediaStream(audioTracks)
       );
+      sourceRef.current = source;
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = FFT_SIZE;
       analyser.smoothingTimeConstant = SMOOTHING_TIME_CONSTANT;
@@ -174,26 +186,37 @@ export function useAudioCapture(capturePcm = false) {
       });
       setStatus("capturing");
 
+      const bandValues = new Float64Array(BUCKET_COUNT);
+      resetMusic();
       const tick = () => {
         const analyserNode = analyserRef.current;
         const data = dataRef.current;
         if (analyserNode && data) {
           analyserNode.getFloatFrequencyData(data);
           const now = performance.now();
+          const frameBands = computeBands(data, audioCtx.sampleRate, analyserNode.fftSize);
+          for (let i = 0; i < BUCKET_COUNT; i++) bandValues[i] = frameBands[`bucket${i + 1}`] || 0;
+          feedMusic(bandValues, now);
+          // React only needs a slow copy (diagnostics, the dev Lab).
           if (now - lastUpdateRef.current >= UPDATE_INTERVAL_MS) {
             lastUpdateRef.current = now;
             if (debug.includes("level")) {
+              // The source can change (Linux output switch), so read the live one.
+              const track = streamRef.current?.getAudioTracks()[0] ?? audioTracks[0];
+              const settings = track.getSettings() as MediaTrackSettings;
               let peak = -Infinity;
               for (let i = 0; i < data.length; i++) if (data[i] > peak) peak = data[i];
               (window as unknown as { __vizjamLevel?: unknown }).__vizjamLevel = {
                 peakDb: Math.round(peak),
-                audio: audioTracks[0].readyState,
-                muted: audioTracks[0].muted,
+                audio: track.readyState,
+                muted: track.muted,
                 video: stream.getVideoTracks()[0]?.readyState ?? "none",
                 ctx: audioCtx.state,
+                agc: settings.autoGainControl,
+                aec: settings.echoCancellation,
               };
             }
-            setBands(computeBands(data, audioCtx.sampleRate, analyserNode.fftSize));
+            setBands(frameBands);
           }
         }
         rafRef.current = requestAnimationFrame(tick);
@@ -211,7 +234,9 @@ export function useAudioCapture(capturePcm = false) {
         message: e instanceof Error ? e.message : String(e),
       });
       setError(
-        isDesktopApp()
+        desktopPlatform() === "linux"
+            ? "VizJam couldn't hear your computer's audio. It listens through PulseAudio or PipeWire."
+            : isDesktopApp()
           ? "VizJam needs permission to hear your Mac's audio."
           : e instanceof Error
             ? e.message
@@ -229,6 +254,38 @@ export function useAudioCapture(capturePcm = false) {
   useEffect(() => {
     if (isDesktopApp()) start();
   }, [start]);
+
+  // Linux app: when the default output changes (headphones, HDMI…), listen to
+  // the new one in place, without stopping the visuals.
+  useEffect(() => {
+    const bridge = getBridge();
+    if (desktopPlatform() !== "linux" || !bridge?.onAudioSourceChange) return;
+    return bridge.onAudioSourceChange(async () => {
+      const ctx = audioCtxRef.current;
+      const analyser = analyserRef.current;
+      if (!ctx || !analyser) {
+        start();
+        return;
+      }
+      try {
+        const next = await openLinuxSystemAudio();
+        const tracks = next.getAudioTracks();
+        if (!tracks.length) return;
+        const source = ctx.createMediaStreamSource(new MediaStream(tracks));
+        source.connect(analyser);
+        if (pcmProcessorRef.current) source.connect(pcmProcessorRef.current);
+        sourceRef.current?.disconnect();
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        sourceRef.current = source;
+        streamRef.current = next;
+        setCaptureStream(next);
+        tracks[0].addEventListener("ended", stop);
+        recordDiagnostic("capture-switch", { audioTrackLabel: tracks[0].label });
+      } catch (e) {
+        recordDiagnostic("capture-error", { message: e instanceof Error ? e.message : String(e) });
+      }
+    });
+  }, [start, stop]);
 
   return { bands, status, error, captureStream, subscribePcm, start, stop };
 }

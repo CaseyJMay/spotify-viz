@@ -160,14 +160,14 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
         <section className="sheet__section sheet__section--rows">
           <h3>Effects</h3>
           <Switch
-            label="Ripples"
-            hint="Rings bloom outward on big beats"
+            label="Light rings"
+            hint="Rings of light travel out on the beat"
             checked={config.ripples}
             onChange={(ripples) => onConfigChange({ ripples })}
           />
           <Switch
             label="Bass pulse"
-            hint="The scene breathes with the low end"
+            hint="The artwork breathes with every hit"
             checked={config.bassThump}
             onChange={(bassThump) => onConfigChange({ bassThump })}
           />

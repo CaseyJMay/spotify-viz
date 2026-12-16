@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Config } from "./types";
+import { Config, Ripple } from "./types";
+import { getMusic, musicNewSong } from "./audio/live";
+import { RIPPLE_LIFETIME, RIPPLE_MAX } from "./constants";
 import {
   useSpotifyData,
   useAudioCapture,
   useMenuVisibility,
   usePlaybackControls,
-  useRippleDetection,
   useImageLoading,
   useGenreSettings,
   useScreenMetadata,
@@ -47,7 +48,10 @@ function loadConfig(): Config {
 }
 
 const App: React.FC = () => {
-  const funLabEnabled = new URLSearchParams(window.location.search).get("__funLab") === "1";
+  // Training Fun Mode: ?train (or the old ?__funLab=1), or the Mac app's
+  // Fun Mode › Train Fun Mode… menu item.
+  const searchParams = new URLSearchParams(window.location.search);
+  const funLabEnabled = searchParams.has("train") || searchParams.get("__funLab") === "1";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [config, setConfig] = useState<Config>(loadConfig);
   useEffect(() => {
@@ -58,7 +62,8 @@ const App: React.FC = () => {
     }
   }, [config]);
   const [funModeEnabled, setFunModeEnabled] = useState(
-    () => localStorage.getItem("vizjam-fun-mode") === "true"
+    // Training needs Fun Mode on; it doesn't change the saved setting.
+    () => funLabEnabled || localStorage.getItem("vizjam-fun-mode") === "true"
   );
 
   // Custom hooks
@@ -81,6 +86,11 @@ const App: React.FC = () => {
       ? screenMetadata.song
       : spotifyData.song;
   const funLab = useFunModeLab(funLabEnabled, captureStream, song, subscribePcm);
+  // A new track: let the engine find the new tempo from scratch.
+  const songIdentity = `${song.title}|${song.artists}`;
+  useEffect(() => {
+    musicNewSong();
+  }, [songIdentity]);
   const isPlaying = native.available ? native.isPlaying : spotifyData.isPlaying;
   // In the desktop app the track card shows only while Spotify is open; with
   // other audio sources it's a pure visualizer.
@@ -97,7 +107,8 @@ const App: React.FC = () => {
     native.available ? native.control("next") : legacyControls.handleNext();
   const handleBack = () =>
     native.available ? native.control("previous") : legacyControls.handleBack();
-  const { ripplesRef, lastRippleTriggerRef } = useRippleDetection(bands, config);
+  // Light rings leave the artwork on each bass pulse (see the draw loop).
+  const ripplesRef = useRef<Ripple[]>([]);
   const {
     gradientColors,
     gradientColorsRef,
@@ -243,11 +254,21 @@ const App: React.FC = () => {
       }
 
       const current = renderStateRef.current;
+      const music = getMusic();
+      // Each bass pulse sends a ring of light out from the artwork.
+      if (music.pulse.fired && current.config.ripples) {
+        ripplesRef.current.push({ startTime: now, level: music.pulse.level, downbeat: music.pulse.downbeat });
+      }
+      if (ripplesRef.current.length > 0) {
+        ripplesRef.current = ripplesRef.current
+          .filter((ripple) => now - ripple.startTime <= RIPPLE_LIFETIME)
+          .slice(-RIPPLE_MAX);
+      }
       try {
         drawVisualizer({
           ctx,
           canvas,
-          bands: current.bands,
+          music,
           song: current.song,
           config: current.config,
           gradientColors: gradientColorsRef.current,
@@ -255,7 +276,6 @@ const App: React.FC = () => {
           transitionProgress: transitionProgressRef.current,
           albumImage: albumImageRef.current,
           ripples: ripplesRef.current,
-          lastRippleTrigger: lastRippleTriggerRef.current,
           menuVisible: current.menuVisible,
         });
       } catch (error) {
@@ -344,7 +364,6 @@ const App: React.FC = () => {
   }, [
     albumImageRef,
     gradientColorsRef,
-    lastRippleTriggerRef,
     previousGradientColorsRef,
     ripplesRef,
     transitionProgressRef,
@@ -391,25 +410,14 @@ const App: React.FC = () => {
         funMode={funModeEnabled}
         onToggleFunMode={toggleFunMode}
       />
-      <canvas ref={canvasRef} style={{ display: "block" }} />
+      <canvas ref={canvasRef} className="viz-canvas" style={{ display: "block" }} />
       {native.available && <div className="desktop-drag-region" aria-hidden="true" />}
       <FunMode
-        bands={bands}
         enabled={funModeEnabled}
         onObservation={funLabEnabled ? funLab.observe : undefined}
-        onToggle={toggleFunMode}
       />
       {funLabEnabled && (
-        <FunModeLab
-          lab={funLab}
-          captureStatus={captureStatus}
-          funModeEnabled={funModeEnabled}
-          onEnableFunMode={() => {
-            setFunModeEnabled(true);
-            localStorage.setItem("vizjam-fun-mode", "true");
-            recordDiagnostic("fun-mode-toggle", { enabled: true, source: "lab" });
-          }}
-        />
+        <FunModeLab lab={funLab} captureStatus={captureStatus} />
       )}
     </>
   );

@@ -1,11 +1,13 @@
-// VizJam desktop app (macOS).
+// VizJam desktop app (macOS and Linux).
 //
 // - Serves the existing visualizer (viz-frontend/build) from vizjam://app.
-// - Answers the page's getDisplayMedia() call with the Mac's own audio
+// - macOS: answers the page's getDisplayMedia() call with the Mac's own audio
 //   (loopback), so there is no share picker. macOS asks once for permission.
+// - Linux: the page records the monitor of the current output device
+//   (PulseAudio/PipeWire); this process tells it which one (linux.cjs).
 // - Polls the Spotify desktop app for the current track and relays it to the
-//   page; play/pause/next go back the same way.
-// - Lives in the menu bar and can open itself when music starts.
+//   page; play/pause/next go back the same way (AppleScript / MPRIS).
+// - Lives in the menu bar (tray on Linux) and can open itself when music starts.
 // - Checks GitHub Releases for new versions.
 const {
   app,
@@ -29,6 +31,12 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const spotify = require("./spotify.cjs");
 const updates = require("./updates.cjs");
+
+const IS_MAC = process.platform === "darwin";
+const IS_LINUX = process.platform === "linux";
+const linux = IS_LINUX ? require("./linux.cjs") : null;
+// Started by the login entry: stay in the tray until music starts.
+const START_HIDDEN = process.argv.includes("--hidden");
 
 const DEV_URL = process.env.VIZJAM_DEV_URL; // e.g. http://localhost:3000 (Vite)
 // Comma-separated debug flags for the page, e.g. VIZJAM_DEBUG=level,keep-video
@@ -118,7 +126,9 @@ function createWindow() {
     minHeight: 320,
     title: "VizJam",
     backgroundColor: "#07090d",
-    titleBarStyle: "hiddenInset",
+    ...(IS_MAC ? { titleBarStyle: "hiddenInset" } : {}),
+    // Linux: the window's own icon, and the menu bar tucked away (Alt shows it).
+    ...(IS_LINUX ? { icon: path.join(__dirname, "assets", "icon.png"), autoHideMenuBar: true } : {}),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -131,7 +141,11 @@ function createWindow() {
     },
   });
 
-  win.once("ready-to-show", () => win.show());
+  let firstShow = true;
+  win.once("ready-to-show", () => {
+    if (!(firstShow && START_HIDDEN)) win.show();
+    firstShow = false;
+  });
   win.on("resize", rememberBounds);
   win.on("move", rememberBounds);
   // Closing the window keeps VizJam in the menu bar; Quit lives in the menu.
@@ -152,6 +166,7 @@ function createWindow() {
 
   win.loadURL(pageUrl());
   if (DEBUG_FLAGS.split(",").includes("level")) watchLevel();
+  if (DEBUG_FLAGS.split(",").includes("engine")) watchEngine();
 }
 
 // Debug: log the live audio level every 2s (VIZJAM_DEBUG=level).
@@ -169,6 +184,26 @@ function watchLevel() {
   }, 2000);
 }
 
+// Debug: log what the music engine hears every 2s (VIZJAM_DEBUG=engine).
+function watchEngine() {
+  const started = Date.now();
+  setInterval(async () => {
+    if (!win || win.isDestroyed()) return;
+    try {
+      const state = await win.webContents.executeJavaScript(`(() => {
+        const m = window.__vizjamMusic?.();
+        if (!m) return null;
+        return { bpm: Math.round(m.beat.bpm * 10) / 10, locked: m.beat.locked, confidence: Math.round(m.beat.confidence * 100) / 100,
+          section: m.section.kind, energy: Math.round(m.energy * 100) / 100, kicksPerSec: m.kick.rate, silent: m.silent };
+      })()`);
+      const t = ((Date.now() - started) / 1000).toFixed(0).padStart(3);
+      console.log(`[engine] t=${t}s ${JSON.stringify(state)} spotify=${lastTrack.state}:${lastTrack.title ?? ""}`);
+    } catch {
+      /* page reloading */
+    }
+  }, 2000);
+}
+
 function showWindow({ fullscreen } = {}) {
   if (!win) createWindow();
   if (win.isMinimized()) win.restore();
@@ -179,6 +214,23 @@ function showWindow({ fullscreen } = {}) {
 
 // ---------- audio: loopback instead of the share picker ----------
 function setUpAudio() {
+  // Fun Mode training exports save straight to ~/Downloads/VizJam Training,
+  // then show in Finder, with no save dialog.
+  session.defaultSession.on("will-download", (_event, item) => {
+    const folder = path.join(app.getPath("downloads"), "VizJam Training");
+    fs.mkdirSync(folder, { recursive: true });
+    const target = path.join(folder, path.basename(item.getFilename()));
+    item.setSavePath(target);
+    item.once("done", (_e, state) => {
+      if (state === "completed") shell.showItemInFolder(target);
+    });
+  });
+
+  // Lets the page see device names (Linux picks its monitor source by name).
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) =>
+    permission === "media" && isOwnPage(origin || wc?.getURL() || "")
+  );
+
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const allowed = ["media", "display-capture"].includes(permission);
     const ok = allowed && isOwnPage(details.requestingUrl || wc.getURL());
@@ -203,8 +255,14 @@ function setUpAudio() {
         return;
       }
       try {
-        // A screen source is required alongside loopback audio; the page stops
+        // A video source is required alongside loopback audio; the page stops
         // the video track immediately and only keeps the audio.
+        if (IS_LINUX) {
+          // VizJam's own window: no screen recording, and no screen-picker
+          // dialog on Wayland desktops.
+          callback({ video: request.frame, audio: "loopback" });
+          return;
+        }
         const [screen] = await desktopCapturer.getSources({
           types: ["screen"],
           thumbnailSize: { width: 0, height: 0 },
@@ -240,6 +298,15 @@ async function poll() {
 }
 
 ipcMain.handle("track:get", () => lastTrack);
+
+// ---------- Linux audio output changes ----------
+function watchAudioOutput() {
+  if (!linux) return;
+  // Headphones plugged in, HDMI picked, etc.: follow the new output.
+  linux.watchDefaultSink((sink) => {
+    if (win && !win.isDestroyed()) win.webContents.send("audio-source", sink);
+  });
+}
 
 // ---------- updates ----------
 let availableUpdate = null;
@@ -283,9 +350,7 @@ async function promptForUpdate(found) {
   const { response } = await dialog.showMessageBox({
     type: "info",
     message: `VizJam ${found.version} is available`,
-    detail:
-      `You have ${app.getVersion()}. Download the new version, then drag it into ` +
-      "Applications to replace this one. Your settings are kept.",
+    detail: `You have ${app.getVersion()}. ${updates.installHint()} Your settings are kept.`,
     buttons: ["Download", "Release Notes", "Skip This Version", "Later"],
     defaultId: 0,
     cancelId: 3,
@@ -307,6 +372,7 @@ function buildAppMenu() {
     ? []
     : [{ type: "separator" }, { role: "reload" }, { role: "toggleDevTools" }];
 
+  const macOnly = (items) => (IS_MAC ? items : []);
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
@@ -323,17 +389,28 @@ function buildAppMenu() {
           },
           updateItem,
           { type: "separator" },
-          { role: "hide" },
-          { role: "hideOthers" },
-          { role: "unhide" },
-          { type: "separator" },
-          { role: "quit", label: "Quit VizJam" },
+          ...macOnly([{ role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }]),
+          { role: "quit", label: "Quit VizJam", accelerator: "CommandOrControl+Q" },
         ],
       },
-      { role: "editMenu" },
+      ...macOnly([{ role: "editMenu" }]),
       {
         label: "View",
-        submenu: [{ role: "togglefullscreen" }, ...devItems],
+        submenu: [
+          { role: "togglefullscreen" },
+          { type: "separator" },
+          {
+            label: "Train Fun Mode…",
+            click: () => {
+              showWindow();
+              const url = new URL(win.webContents.getURL());
+              if (url.searchParams.has("train")) url.searchParams.delete("train");
+              else url.searchParams.set("train", "1");
+              win.loadURL(url.toString());
+            },
+          },
+          ...devItems,
+        ],
       },
       {
         label: "Playback",
@@ -343,7 +420,7 @@ function buildAppMenu() {
           { label: "Previous Track", accelerator: "CommandOrControl+Left", click: () => spotify.control("previous").catch(() => {}) },
         ],
       },
-      { role: "windowMenu" },
+      ...macOnly([{ role: "windowMenu" }]),
       {
         role: "help",
         submenu: [
@@ -385,10 +462,20 @@ ipcMain.handle("permissions:reset", () => {
   quitting = true;
   app.exit(0);
 });
+// Open at login: macOS login items; Linux autostart entry (linux.cjs).
+function getOpenAtLogin() {
+  if (!app.isPackaged) return null;
+  return linux ? linux.getOpenAtLogin() : app.getLoginItemSettings().openAtLogin;
+}
+function setOpenAtLogin(enabled) {
+  if (!app.isPackaged) return;
+  if (linux) linux.setOpenAtLogin(enabled);
+  else app.setLoginItemSettings({ openAtLogin: enabled });
+}
 function currentPrefs() {
   return {
     openWhenMusicStarts: settings.openWhenMusicStarts,
-    openAtLogin: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
+    openAtLogin: getOpenAtLogin(),
   };
 }
 ipcMain.handle("prefs:get", () => currentPrefs());
@@ -397,9 +484,7 @@ ipcMain.handle("prefs:set", (_event, patch) => {
     settings.openWhenMusicStarts = patch.openWhenMusicStarts;
     saveSettings();
   }
-  if (patch && typeof patch.openAtLogin === "boolean" && app.isPackaged) {
-    app.setLoginItemSettings({ openAtLogin: patch.openAtLogin });
-  }
+  if (patch && typeof patch.openAtLogin === "boolean") setOpenAtLogin(patch.openAtLogin);
   updateTrayMenu();
   return currentPrefs();
 });
@@ -416,9 +501,14 @@ ipcMain.handle("control", async (_event, action) => {
 });
 
 // ---------- menu bar ----------
+let trayKey = "";
 function updateTrayMenu() {
   if (!tray) return;
   const t = lastTrack;
+  // Rebuild only when something shown changes (Linux trays redraw on every rebuild).
+  const key = JSON.stringify([t.state, t.title, t.artist, t.error, availableUpdate?.version, settings.openWhenMusicStarts, getOpenAtLogin()]);
+  if (key === trayKey) return;
+  trayKey = key;
   const nowPlaying =
     t.error === "not-authorized"
       ? "Allow VizJam to control Spotify in System Settings"
@@ -435,11 +525,16 @@ function updateTrayMenu() {
         {
           label: "Open at Login",
           type: "checkbox",
-          checked: app.getLoginItemSettings().openAtLogin,
-          click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
+          checked: Boolean(getOpenAtLogin()),
+          click: (item) => {
+            setOpenAtLogin(item.checked);
+            updateTrayMenu();
+          },
         },
       ]
     : [];
+  // Linux tray menus (StatusNotifier) can't show shortcuts; GTK complains if asked to.
+  const shortcut = (accelerator) => (IS_MAC ? { accelerator } : {});
 
   tray.setContextMenu(
     Menu.buildFromTemplate([
@@ -448,7 +543,7 @@ function updateTrayMenu() {
         ? [{ label: `Download VizJam ${availableUpdate.version}…`, click: () => promptForUpdate(availableUpdate) }]
         : []),
       { type: "separator" },
-      { label: "Show Visualizer", accelerator: "CommandOrControl+Shift+V", click: () => showWindow() },
+      { label: "Show Visualizer", ...shortcut("CommandOrControl+Shift+V"), click: () => showWindow() },
       { label: "Full Screen", click: () => showWindow({ fullscreen: true }) },
       {
         label: "Settings…",
@@ -468,20 +563,28 @@ function updateTrayMenu() {
         click: (item) => {
           settings.openWhenMusicStarts = item.checked;
           saveSettings();
+          updateTrayMenu();
         },
       },
       ...loginItem,
       { type: "separator" },
-      { label: "Quit VizJam", accelerator: "CommandOrControl+Q", click: () => app.quit() },
+      { label: "Quit VizJam", ...shortcut("CommandOrControl+Q"), click: () => app.quit() },
     ])
   );
   tray.setToolTip(t.title ? `VizJam — ${t.title}` : "VizJam");
 }
 
 function createTray() {
-  const icon = nativeImage.createFromPath(path.join(__dirname, "assets", "trayTemplate.png"));
-  icon.setTemplateImage(true);
+  let icon;
+  if (IS_MAC) {
+    icon = nativeImage.createFromPath(path.join(__dirname, "assets", "trayTemplate.png"));
+    icon.setTemplateImage(true);
+  } else {
+    // Linux panels can be light or dark, so use the full-colour mark.
+    icon = nativeImage.createFromPath(path.join(__dirname, "assets", "tray-linux.png"));
+  }
   tray = new Tray(icon);
+  if (!IS_MAC) tray.on("click", () => showWindow()); // trays that report clicks
   updateTrayMenu();
 }
 
@@ -499,7 +602,9 @@ app.whenReady().then(() => {
     applicationVersion: app.getVersion(),
     copyright: "Live audio-reactive visuals for Spotify",
     website: "https://vizjam.app",
+    ...(IS_LINUX ? { iconPath: path.join(__dirname, "assets", "icon.png") } : {}),
   });
+  if (linux && app.isPackaged) linux.refreshOpenAtLogin();
   buildAppMenu();
   protocol.handle("vizjam", (request) => {
     const { pathname } = new URL(request.url);
@@ -518,6 +623,7 @@ app.whenReady().then(() => {
   setUpAudio();
   createTray();
   createWindow();
+  watchAudioOutput();
   poll();
   if (process.env.VIZJAM_SELFTEST) selfTest();
   if (app.isPackaged) {
@@ -533,6 +639,15 @@ function selfTest() {
     console.log(`[page] ${event.message}`);
   });
   win.webContents.once("did-finish-load", async () => {
+    if (IS_LINUX) {
+      // The page records the monitor itself; show what it can choose from.
+      const devices = await win.webContents.executeJavaScript(`navigator.mediaDevices.enumerateDevices()
+        .then((d) => d.filter((x) => x.kind === "audioinput").map((x) => x.label))`, true).catch((e) => String(e));
+      console.log("[selftest] inputs:", JSON.stringify(devices));
+      console.log("[selftest] monitor:", JSON.stringify(await linux.defaultMonitor()));
+      console.log("[selftest] spotify:", JSON.stringify(await spotify.readTrack()));
+      return;
+    }
     try {
       const result = await win.webContents.executeJavaScript(`(async () => { try {
         const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });

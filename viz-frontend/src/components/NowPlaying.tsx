@@ -106,6 +106,8 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
 
   // Flash the style's name when it changes (not on first load).
   const [toast, setToast] = useState<string | null>(null);
+  // Artwork that fails to load (offline, expired link) falls back to the empty tile.
+  const [failedArt, setFailedArt] = useState<string | null>(null);
   const firstKeyRef = React.useRef(visualKey);
   useEffect(() => {
     if (visualKey === firstKeyRef.current) return;
@@ -154,7 +156,11 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
           <div className="np-row">
             <div className="np-track" key={song.title + song.artists}>
               <div className="np-art">
-                {song.album_cover ? <img src={song.album_cover} alt="" draggable={false} /> : <span className="np-art__empty" />}
+                {song.album_cover && failedArt !== song.album_cover ? (
+                  <img src={song.album_cover} alt="" draggable={false} onError={() => setFailedArt(song.album_cover)} />
+                ) : (
+                  <span className="np-art__empty" />
+                )}
               </div>
               <div className="np-text">
                 <div className={"np-live" + (playing ? "" : " np-live--paused")}>

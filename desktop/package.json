@@ -1,7 +1,7 @@
 {
   "name": "vizjam-desktop",
   "productName": "VizJam",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "VizJam desktop app: the VizJam visualizer with system audio and Spotify track info.",
   "main": "main.cjs",
@@ -11,7 +11,9 @@
     "dev": "VIZJAM_DEV_URL=http://localhost:3000 electron .",
     "dist": "npm run web:build && electron-builder --mac --arm64 --x64",
     "icons": "node scripts/make-icons.cjs",
-    "app:local": "npm run web:build && electron-builder --mac --dir --arm64 && open dist/mac-arm64/VizJam.app"
+    "app:local": "npm run web:build && electron-builder --mac --dir --arm64 && open dist/mac-arm64/VizJam.app",
+    "dist:linux": "npm run web:build && electron-builder --linux --x64 --arm64",
+    "app:linux": "npm run web:build && electron-builder --linux dir --arm64"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -28,8 +30,11 @@
       "preload.cjs",
       "spotify.cjs",
       "updates.cjs",
+      "spotify-linux.cjs",
+      "linux.cjs",
       "assets/**",
-      "package.json"
+      "package.json",
+      "!node_modules/usocket/**"
     ],
     "extraResources": [
       {
@@ -73,12 +78,70 @@
         "height": 400
       }
     },
-    "afterSign": "scripts/sign-mac.cjs"
+    "afterSign": "scripts/sign-mac.cjs",
+    "npmRebuild": false,
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "AudioVideo",
+      "executableName": "vizjam",
+      "icon": "build/icons",
+      "synopsis": "Live audio-reactive visuals for Spotify",
+      "description": "VizJam turns whatever your computer plays into living visuals, with track info and artwork straight from the Spotify app.",
+      "maintainer": "VizJam <https://vizjam.app>",
+      "vendor": "VizJam",
+      "desktop": {
+        "entry": {
+          "Keywords": "music;visualizer;visualiser;spotify;audio;"
+        }
+      },
+      "syncDesktopName": true
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0 | libgtk-3-0t64",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0 | libatspi2.0-0t64",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2 | libasound2t64",
+        "libpulse0"
+      ],
+      "recommends": [
+        "pulseaudio-utils | pipewire-pulse"
+      ]
+    },
+    "toolsets": {
+      "appimage": "1.0.3"
+    }
   },
   "vizjam": {
     "releases": {
       "owner": "CaseyJMay",
       "repo": "spotify-viz"
     }
-  }
+  },
+  "dependencies": {
+    "dbus-next": "^0.10.2"
+  },
+  "homepage": "https://vizjam.app",
+  "desktopName": "vizjam.desktop"
 }

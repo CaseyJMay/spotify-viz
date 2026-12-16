@@ -1,0 +1,141 @@
+# Builds the VizJam Mac and Linux apps and publishes them to GitHub Releases.
+#
+# To ship a version: bump "version" in desktop/package.json, commit, then push
+# a matching tag, e.g.  git tag v0.3.0 && git push origin v0.3.0
+#
+# Needs two repository secrets (Settings › Secrets and variables › Actions)
+# holding the "VizJam Self-Signed" certificate, so every release keeps the same
+# signature and users keep their macOS permissions across updates:
+#   VIZJAM_SIGN_P12_BASE64  base64 of desktop/signing/vizjam-self-signed.p12
+#   VIZJAM_SIGN_PASSWORD    contents of desktop/signing/password.txt
+name: Release desktop apps
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: # manual run: builds and keeps the installers as artifacts only
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            viz-frontend/package-lock.json
+            desktop/package-lock.json
+
+      - name: Install and test the visualizer
+        working-directory: viz-frontend
+        run: |
+          npm ci
+          npm run test:regressions
+
+      - name: Install the desktop app
+        working-directory: desktop
+        run: npm ci
+
+      - name: Check the tag matches desktop/package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version="v$(node -p "require('./desktop/package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match desktop/package.json ($version)"
+            exit 1
+          fi
+
+      - name: Build the DMGs
+        working-directory: desktop
+        env:
+          VIZJAM_SIGN_P12_BASE64: ${{ secrets.VIZJAM_SIGN_P12_BASE64 }}
+          VIZJAM_SIGN_PASSWORD: ${{ secrets.VIZJAM_SIGN_PASSWORD }}
+        run: npm run dist -- --publish never
+
+      - name: Make sure the release is signed with the VizJam certificate
+        run: |
+          for app in desktop/dist/mac/VizJam.app desktop/dist/mac-arm64/VizJam.app; do
+            codesign -dv "$app" 2>&1 | grep -q "Authority=VizJam Self-Signed" || {
+              echo "::error::$app isn't signed with the VizJam certificate. Add the signing secrets."
+              exit 1
+            }
+          done
+
+      - name: Keep the DMGs
+        uses: actions/upload-artifact@v4
+        with:
+          name: VizJam-mac
+          path: desktop/dist/*.dmg
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            viz-frontend/package-lock.json
+            desktop/package-lock.json
+
+      - name: Install and test the visualizer
+        working-directory: viz-frontend
+        run: |
+          npm ci
+          npm run test:regressions
+
+      - name: Install the desktop app
+        working-directory: desktop
+        run: npm ci
+
+      # AppImage and .deb, for x64 and arm64 (no native modules, so one runner builds both).
+      - name: Build the Linux packages
+        working-directory: desktop
+        run: npm run dist:linux -- --publish never
+
+      # Runs the x64 build in a Linux desktop container: test beat through
+      # PulseAudio, a stand-in for Spotify on D-Bus (desktop/test/linux).
+      - name: Smoke-test the Linux app
+        run: |
+          docker build -t vizjam-linux-test desktop/test/linux
+          docker run --rm --shm-size=1g \
+            -v "$PWD/desktop/dist/linux-unpacked:/app:ro" \
+            -v "$PWD/desktop/test/linux:/test:ro" \
+            -v /tmp:/out vizjam-linux-test bash /test/ci-smoke.sh
+
+      - name: Keep the Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: VizJam-linux
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [mac, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" installers/* \
+            --title "VizJam ${GITHUB_REF_NAME#v}" \
+            --generate-notes \
+            --notes-file .github/release-notes.md

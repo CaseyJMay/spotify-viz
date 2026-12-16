@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld("vizjam", {
   setPrefs(patch) {
     return ipcRenderer.invoke("prefs:set", patch);
   },
+  // Linux: the default output changed (headphones, HDMI…).
+  onAudioSourceChange(callback) {
+    const handler = (_event, sink) => callback(sink);
+    ipcRenderer.on("audio-source", handler);
+    return () => ipcRenderer.removeListener("audio-source", handler);
+  },
   onCommand(callback) {
     const handler = (_event, command) => callback(command);
     ipcRenderer.on("command", handler);

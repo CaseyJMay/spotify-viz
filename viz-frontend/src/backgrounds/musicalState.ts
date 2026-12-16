@@ -1,4 +1,5 @@
-import { Bands, Song } from "../types";
+import { Song } from "../types";
+import type { MusicState, SectionKind } from "../audio/engine";
 
 const BAND_COUNT = 25;
 
@@ -44,6 +45,7 @@ interface AnalyzerState {
   motionPhase: number;
   motionVelocity: number;
   targetMotionVelocity: number;
+  lastSection: SectionKind;
   current: SceneValues;
   target: SceneValues;
 }
@@ -81,23 +83,12 @@ function smoothValue(current: number, target: number, deltaSeconds: number, time
   return current + (target - current) * smoothingAlpha(deltaSeconds, timeConstant);
 }
 
-function normalizeSpectrum(bands: Bands): { spectrum: number[]; energy: number } {
-  const spectrum = Array.from(
-    { length: BAND_COUNT },
-    (_, index) => Math.max(0, bands[`bucket${index + 1}`] || 0)
-  );
+/** The spectrum's shape (sums to 1), so the scene follows timbre, not volume. */
+function normalizeSpectrum(music: MusicState): { spectrum: number[]; energy: number } {
+  const spectrum = music.spectrum.slice(0, BAND_COUNT);
   const total = spectrum.reduce((sum, value) => sum + value, 0);
-  const energy = clamp(total / BAND_COUNT / 75);
   if (total <= 0.001) return { spectrum: spectrum.map(() => 0), energy: 0 };
-  return { spectrum: spectrum.map((value) => value / total), energy };
-}
-
-function averageRange(bands: Bands, start: number, end: number): number {
-  let total = 0;
-  for (let index = start; index <= end; index += 1) {
-    total += Math.max(0, bands[`bucket${index}`] || 0);
-  }
-  return clamp(total / (end - start + 1) / 75);
+  return { spectrum: spectrum.map((value) => value / total), energy: music.energy };
 }
 
 function spectralDistance(first: number[], second: number[]): number {
@@ -154,6 +145,7 @@ function createState(
     motionPhase: previous?.motionPhase ?? seededUnit(seed, 7) * Math.PI * 2,
     motionVelocity: previous?.motionVelocity ?? targetMotionVelocity,
     targetMotionVelocity,
+    lastSection: previous?.lastSection ?? "silent",
     current: previous ? { ...previous.current } : { ...initial },
     target: { ...initial },
   };
@@ -170,9 +162,9 @@ function updateSceneTarget(state: AnalyzerState, novelty: number): void {
   };
 }
 
-export function getMusicalScene(song: Song, bands: Bands): MusicalScene {
+export function getMusicalScene(song: Song, music: MusicState): MusicalScene {
   const now = performance.now();
-  const { spectrum, energy: rawEnergy } = normalizeSpectrum(bands);
+  const { spectrum, energy: rawEnergy } = normalizeSpectrum(music);
   const songKey = songIdentity(song);
   if (!analyzerState || analyzerState.songKey !== songKey) {
     analyzerState = createState(songKey, spectrum, rawEnergy, now, analyzerState);
@@ -201,7 +193,17 @@ export function getMusicalScene(song: Song, bands: Bands): MusicalScene {
     state.sustainedShift = Math.max(0, state.sustainedShift - deltaSeconds * 1.8);
   }
 
-  if (state.sustainedShift >= 1.25 && now >= state.cooldownUntil) {
+  // A new section of the song (the drop, a breakdown) re-frames the scene.
+  const section = music.section.kind;
+  const sectionTurned =
+    section !== state.lastSection &&
+    (section === "drop" || section === "breakdown" || section === "build");
+  state.lastSection = section;
+  if (sectionTurned && now >= state.cooldownUntil - 8000) {
+    updateSceneTarget(state, Math.max(state.novelty, section === "drop" ? 0.8 : 0.5));
+    state.sustainedShift = 0;
+    state.cooldownUntil = now + 12000;
+  } else if (state.sustainedShift >= 1.25 && now >= state.cooldownUntil) {
     updateSceneTarget(state, state.novelty);
     state.sustainedShift = 0;
     state.cooldownUntil = now + 12000;
@@ -220,11 +222,7 @@ export function getMusicalScene(song: Song, bands: Bands): MusicalScene {
   );
   state.motionPhase += state.motionVelocity * deltaSeconds;
 
-  const directTargets = {
-    bass: averageRange(bands, 1, 6),
-    mids: averageRange(bands, 7, 17),
-    highs: averageRange(bands, 18, 25),
-  };
+  const directTargets = { bass: music.bass, mids: music.mids, highs: music.highs };
   for (const key of ["bass", "mids", "highs"] as const) {
     const timeConstant = directTargets[key] > state.energy[key] ? 0.28 : 0.75;
     state.energy[key] = smoothValue(state.energy[key], directTargets[key], deltaSeconds, timeConstant);
