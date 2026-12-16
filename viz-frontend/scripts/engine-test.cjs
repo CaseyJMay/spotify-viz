@@ -348,6 +348,39 @@ function shape(track, points) {
     console.log(`  early drop: lands ${Math.round(early.moments[0].t - 7740)} ms after the bass arrives at 7.74 s; songs that open on the beat: none`);
   }
 
+  // Song changes, restarts and seeks: nothing from before carries over. Two
+  // songs back to back, each with its drop 28 s in; the second drop lands only
+  // 36 s after the first (inside the 40 s gap between climaxes), so it fires
+  // only because the track change cleared it. A seek in the middle of a drop
+  // ends that run and clears the cooldown too.
+  {
+    const a = makeTrack({ bpm: 124, seconds: 36, drumsOff: [16, 28], bassOff: [16, 28] });
+    const b = makeTrack({ bpm: 124, seconds: 36, drumsOff: [16, 28], bassOff: [16, 28], seed: 9 });
+    const samples = new Float32Array(a.samples.length + b.samples.length);
+    samples.set(a.samples);
+    samples.set(b.samples, a.samples.length);
+    const play = (events) => {
+      const engine = new MusicEngine();
+      const director = createFunDirectorState(0);
+      const moments = [];
+      const pending = [...events];
+      for (const frame of analyzePcm(samples, RATE, { jitterMs: 2, seed: 5 })) {
+        while (pending.length && frame.time >= pending[0].at) engine[pending.shift().call]();
+        const moment = updateFunDirector(director, engine.update(frame.bands, frame.time), frame.time);
+        if (moment) moments.push({ t: frame.time, ...moment });
+      }
+      return moments;
+    };
+    const describe = (moments) => moments.map((m) => m.reason + "@" + (m.t / 1000).toFixed(1)).join(" ");
+    const announced = play([{ at: 36000, call: "newSong" }]);
+    const drops = announced.filter((m) => m.reason === "drop");
+    assert.ok(drops.length === 2 && drops[1].t >= 64000 && drops[1].t < 65200, `the next song's drop fires: ${describe(announced)}`);
+    assert.ok(!announced.some((m) => m.t >= 36000 && m.t < 64000), `the old song's run stops at the change: ${describe(announced)}`);
+    const seeked = play([{ at: 33000, call: "seek" }, { at: 36000, call: "newSong" }]);
+    assert.ok(!seeked.some((m) => m.t >= 33000 && m.t < 64000), `a seek ends the run: ${describe(seeked)}`);
+    console.log(`  song change: next song's drop at ${(drops[1].t / 1000).toFixed(1)} s (36 s after the last); a seek ends the run`);
+  }
+
   {
     const bar = (4 * 60000) / 124;
     const edm = direct(makeTrack({ bpm: 124, seconds: 70, drumsOff: [20, 37], bassOff: [20, 37], riser: [27, 37] }));
@@ -418,6 +451,44 @@ function shape(track, points) {
   assert.equal(tl.total, 600);
   assert.deepEqual([0, 0.1, 0.2, 0.6, 0.7, 0.99].map((p) => frameAt(tl, p)), [0, 0, 1, 1, 2, 3]);
   report.push(`beat-synced GIFs: ${synced}/${total} GIF-tempo pairs lock to whole beats within ${MIN_RATE}-${MAX_RATE}x speed`);
+}
+
+// ---- light rings: once the beat is locked in a steady groove, a ring on
+// (nearly) every beat and never between beats.
+{
+  const track = makeTrack({ bpm: 120, seconds: 30 });
+  const engine = new MusicEngine();
+  let beats = 0, ringed = 0, off = 0, rings = 0, beatHadRing = false, started = false;
+  for (const frame of analyzePcm(track.samples, RATE, { jitterMs: 2, seed: 7 })) {
+    const s = engine.update(frame.bands, frame.time);
+    if (frame.time < 12000 || !s.beat.locked) continue;
+    if (s.ring.fired) {
+      rings++;
+      beatHadRing = true;
+      const since = frame.time - s.beat.lastAt, p = 60000 / s.beat.bpm;
+      if (Math.min(since, p - since) / p > 0.2) off++;
+    }
+    if (s.beat.isBeat) { if (started) { beats++; if (beatHadRing) ringed++; } started = true; beatHadRing = s.ring.fired; }
+  }
+  assert.ok(ringed / beats > 0.9, `rings on ${ringed}/${beats} beats`);
+  assert.equal(off, 0, `${off} of ${rings} rings fell between beats`);
+  report.push(`light rings: on ${ringed}/${beats} beats of a steady groove, none between beats`);
+}
+
+// ---- slow frame rates: with catch-up analysis between frames, a busy or
+// GPU-less machine at 10-12 fps still finds the right tempo (without it, fast
+// songs locked to half speed).
+{
+  const cases = [];
+  for (const fps of [12, 10]) {
+    for (const bpm of [128, 140, 150]) {
+      const log = run(makeTrack({ bpm, seconds: 30 }), { frameMs: 1000 / fps, jitterMs: 6 * (60 / fps), catchUp: true });
+      const end = log[log.length - 1];
+      assert.ok(end.locked && within(end.bpm, bpm, bpm * 0.03), `${bpm} BPM at ${fps} fps locked to ${end.bpm.toFixed(1)}`);
+      cases.push(`${bpm}@${fps}fps`);
+    }
+  }
+  report.push(`slow frame rates: right tempo with catch-up at ${cases.join(", ")}`);
 }
 
 console.log("Music engine tests passed.\n  " + report.join("\n  "));

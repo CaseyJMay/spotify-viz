@@ -170,6 +170,16 @@ function buildTexture(px: number, seed: number): HTMLCanvasElement {
   return canvas;
 }
 
+// The last record drawn, so other visuals (Tide's reflection) can mirror it
+// exactly as it looks: turning, lit, swelling with the bass.
+let lastLayer: { canvas: HTMLCanvasElement; radiusPx: number; at: number } | null = null;
+
+/** The record's layer as last drawn (within the last moment), or null when it's hidden. */
+export function recordLayer(): { canvas: HTMLCanvasElement; radiusPx: number } | null {
+  if (!lastLayer || performance.now() - lastLayer.at > 250 || lastLayer.canvas.style.display === "none") return null;
+  return lastLayer;
+}
+
 export function hideRecord(canvas: HTMLCanvasElement | null): void {
   if (canvas && canvas.style.display !== "none") canvas.style.display = "none";
 }
@@ -201,6 +211,7 @@ export function renderRecord(canvas: HTMLCanvasElement, params: RecordParams): v
   angle = (angle + speed * dt * Math.PI * 2) % (Math.PI * 2);
 
   const recordPx = radius * dpr;
+  lastLayer = { canvas, radiusPx: recordPx, at: now };
   const key = `${Math.round(ALBUM_RADIUS * 1.04 * dpr)}|${song.title}|${song.album}`;
   if (!texture || key !== textureKey) {
     texture = buildTexture(ALBUM_RADIUS * 1.04 * dpr, hash(song.title + song.album));
@@ -214,12 +225,13 @@ export function renderRecord(canvas: HTMLCanvasElement, params: RecordParams): v
   ctx.clearRect(0, 0, px, px);
 
   // Shadow: the record sits slightly above the scene.
-  const shadow = ctx.createRadialGradient(c, c + recordPx * 0.03, recordPx * 0.9, c, c + recordPx * 0.03, recordPx * 1.12);
-  shadow.addColorStop(0, "rgba(0, 0, 0, 0.55)");
+  // Kept tight and light so the aura behind the record still shows at its edge.
+  const shadow = ctx.createRadialGradient(c, c + recordPx * 0.02, recordPx * 0.96, c, c + recordPx * 0.02, recordPx * 1.07);
+  shadow.addColorStop(0, "rgba(0, 0, 0, 0.32)");
   shadow.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = shadow;
   ctx.beginPath();
-  ctx.arc(c, c + recordPx * 0.03, recordPx * 1.12, 0, Math.PI * 2);
+  ctx.arc(c, c + recordPx * 0.02, recordPx * 1.07, 0, Math.PI * 2);
   ctx.fill();
 
   // The record itself, turning.

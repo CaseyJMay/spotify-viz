@@ -78,7 +78,7 @@ export const orbitalSystemVisualizer: Visualizer = {
       phases[orbit] += direction * speed * delta;
 
       // Bass hits swell the orbits (the inner one most), the same amount every hit.
-      const swell = orbit === 0 ? music.low * 34 + pulse * 26 : music.low * 14 + pulse * 9;
+      const swell = orbit === 0 ? music.breath * 40 + music.low * 10 + pulse * 20 : music.breath * 16 + music.low * 4 + pulse * 8;
       const radiusX = baseRadius * (0.8 + orbit * 0.3) + swell + energy * 20;
       const ellipticity = 0.42 + orbit * 0.07 + music.mids * (orbit === 1 ? 0.1 : 0.04);
       const radiusY = radiusX * ellipticity;
@@ -127,9 +127,9 @@ export const orbitalSystemVisualizer: Visualizer = {
     }
 
     // A soft glow filling the space just around the artwork.
-    const glowRadius = ALBUM_RADIUS + 60 + music.low * 50 + pulse * 22;
+    const glowRadius = ALBUM_RADIUS + 60 + music.breath * 80 + pulse * 22;
     const glow = ctx.createRadialGradient(centerX, centerY, ALBUM_RADIUS, centerX, centerY, glowRadius);
-    glow.addColorStop(0, colorWithAlpha(glowColor(gradientColors, 1), 0.1 + music.low * 0.12));
+    glow.addColorStop(0, colorWithAlpha(glowColor(gradientColors, 1), 0.1 + music.breath * 0.22));
     glow.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = glow;
     ctx.beginPath();

@@ -222,9 +222,12 @@ export function getMusicalScene(song: Song, music: MusicState): MusicalScene {
   );
   state.motionPhase += state.motionVelocity * deltaSeconds;
 
-  const directTargets = { bass: music.bass, mids: music.mids, highs: music.highs };
+  // The bass follows the engine's breath (already shaped to swell and settle),
+  // so the atmosphere breathes with each bass note instead of drifting.
+  const directTargets = { bass: Math.max(music.breath, music.bass * 0.6), mids: music.mids, highs: music.highs };
   for (const key of ["bass", "mids", "highs"] as const) {
-    const timeConstant = directTargets[key] > state.energy[key] ? 0.28 : 0.75;
+    const rising = directTargets[key] > state.energy[key];
+    const timeConstant = key === "bass" ? (rising ? 0.05 : 0.32) : rising ? 0.28 : 0.75;
     state.energy[key] = smoothValue(state.energy[key], directTargets[key], deltaSeconds, timeConstant);
   }
 

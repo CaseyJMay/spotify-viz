@@ -6,14 +6,18 @@ Metadata (xesam:title/artist/album, mpris:artUrl, mpris:length, mpris:trackid),
 PlaybackStatus, and Position stuck at 0 (Spotify doesn't report it).
 Next switches songs; PlayPause toggles. Logs every call to stdout.
 """
-import dbus, dbus.service, dbus.mainloop.glib
+import os, dbus, dbus.service, dbus.mainloop.glib
 from gi.repository import GLib
 
 TRACKS = [
     ("spotify:track:1", "Titanium", ["David Guetta", "Sia"], "Nothing but the Beat", 245000000),
     ("spotify:track:2", "Summers Up", ["Test Artist"], "Test Album", 201000000),
 ]
-ART = "https://i.scdn.co/image/ab67616d0000b273bdf4f2f0e19c1c1f2b6c5a8e"
+# FAKE_BUS_NAME / FAKE_IDENTITY / FAKE_ART / FAKE_TRACKID_PREFIX stand in for
+# other players: e.g. a browser playing the Spotify web player.
+ART = os.environ.get("FAKE_ART", "https://i.scdn.co/image/ab67616d0000b273bdf4f2f0e19c1c1f2b6c5a8e")
+IDENTITY = os.environ.get("FAKE_IDENTITY", "Spotify")
+TRACKID_PREFIX = os.environ.get("FAKE_TRACKID_PREFIX", "")
 IFACE = "org.mpris.MediaPlayer2.Player"
 
 class Player(dbus.service.Object):
@@ -24,7 +28,7 @@ class Player(dbus.service.Object):
     def metadata(self):
         tid, title, artists, album, length = TRACKS[self.index]
         return dbus.Dictionary({
-            "mpris:trackid": dbus.String(tid), "xesam:title": dbus.String(title),
+            "mpris:trackid": dbus.String(TRACKID_PREFIX + tid if TRACKID_PREFIX else tid), "xesam:title": dbus.String(title),
             "xesam:artist": dbus.Array(artists, signature="s"), "xesam:album": dbus.String(album),
             "mpris:artUrl": dbus.String(ART), "mpris:length": dbus.UInt64(length),
         }, signature="sv")
@@ -35,12 +39,12 @@ class Player(dbus.service.Object):
 
     @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
     def Get(self, iface, prop):
-        if iface == "org.mpris.MediaPlayer2": return {"Identity": "Spotify", "DesktopEntry": "spotify"}[prop]
+        if iface == "org.mpris.MediaPlayer2": return {"Identity": IDENTITY, "DesktopEntry": IDENTITY.lower().replace(" ", "-")}[prop]
         return self.props()[prop]
 
     @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
     def GetAll(self, iface):
-        if iface == "org.mpris.MediaPlayer2": return {"Identity": "Spotify", "DesktopEntry": "spotify"}
+        if iface == "org.mpris.MediaPlayer2": return {"Identity": IDENTITY, "DesktopEntry": IDENTITY.lower().replace(" ", "-")}
         return self.props()
 
     @dbus.service.signal(dbus.PROPERTIES_IFACE, signature="sa{sv}as")
@@ -67,7 +71,7 @@ class Player(dbus.service.Object):
 
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 bus = dbus.SessionBus()
-name = dbus.service.BusName("org.mpris.MediaPlayer2.spotify", bus)
+name = dbus.service.BusName(os.environ.get("FAKE_BUS_NAME", "org.mpris.MediaPlayer2.spotify"), bus)
 player = Player(bus)
 print("[fake-spotify] on the session bus", flush=True)
 GLib.MainLoop().run()

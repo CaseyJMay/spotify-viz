@@ -1,7 +1,7 @@
 {
   "name": "vizjam-desktop",
   "productName": "VizJam",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "VizJam desktop app: the VizJam visualizer with system audio and Spotify track info.",
   "main": "main.cjs",

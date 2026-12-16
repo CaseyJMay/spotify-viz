@@ -60,6 +60,8 @@ export function createFollower(riseMs: number, fallMs: number): (target: number,
   };
 }
 
+const auraBreath = createFollower(70, 300);
+
 export function colorWithAlpha(color: string, alpha: number): string {
   const rgb = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
   if (rgb) return "rgba(" + rgb[1] + ", " + rgb[2] + ", " + rgb[3] + ", " + clamp(alpha) + ")";
@@ -94,12 +96,18 @@ export function drawAlbumDisc(params: VisualizerParams): void {
   const radius = discRadius(params);
   const accent = glowColor(gradientColors, 0);
 
-  // Light spilling out from behind the artwork.
+  // Light spilling out from behind the artwork: the aura. It breathes with
+  // every bass note (music.breath), whether or not Bass pulse is on; Bass
+  // pulse adds the artwork's own swell on top.
   ctx.save();
   ctx.globalCompositeOperation = "screen";
-  const haloRadius = radius * (1.5 + 0.12 * swell);
+  // Eased a little more than the raw bass, and a touch smaller, so it swells
+  // with each hit rather than snapping to it.
+  const bass = auraBreath(music.breath, music.time);
+  const haloRadius = radius * (1.42 + 0.3 * bass + 0.1 * swell);
   const halo = ctx.createRadialGradient(centerX, centerY, radius * 0.92, centerX, centerY, haloRadius);
-  halo.addColorStop(0, colorWithAlpha(accent, 0.12 + 0.2 * swell + 0.08 * music.low));
+  halo.addColorStop(0, colorWithAlpha(accent, 0.1 + 0.2 * bass + 0.1 * swell));
+  halo.addColorStop(0.45, colorWithAlpha(accent, 0.03 + 0.07 * bass));
   halo.addColorStop(1, colorWithAlpha(accent, 0));
   ctx.fillStyle = halo;
   ctx.beginPath();

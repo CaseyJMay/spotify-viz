@@ -5,9 +5,33 @@ import { MusicEngine, type MusicState } from "./engine";
 const engine = new MusicEngine();
 const listeners = new Set<(music: MusicState) => void>();
 
-export function feedMusic(bands: ArrayLike<number>, now: number): MusicState {
+// One-frame events (a beat, a bass hit, a ring) that happened during catch-up
+// analysis, carried into the next drawn frame so visuals that read getMusic()
+// once per frame don't miss them.
+const carried = {
+  beat: false,
+  pulse: null as null | { level: number; downbeat: boolean },
+  ring: null as null | { level: number; downbeat: boolean },
+};
+
+/**
+ * Analyse one moment. `catchingUp` marks the extra moments analysed between
+ * slow frames; their one-frame events are carried to the next real frame.
+ */
+export function feedMusic(bands: ArrayLike<number>, now: number, catchingUp = false): MusicState {
   const music = engine.update(bands, now);
   listeners.forEach((listener) => listener(music));
+  if (catchingUp) {
+    if (music.beat.isBeat) carried.beat = true;
+    if (music.pulse.fired) carried.pulse = { level: music.pulse.level, downbeat: music.pulse.downbeat };
+    if (music.ring.fired) carried.ring = { level: music.ring.level, downbeat: music.ring.downbeat };
+    return music;
+  }
+  if (carried.beat) music.beat.isBeat = true;
+  if (carried.pulse && !music.pulse.fired) Object.assign(music.pulse, { fired: true }, carried.pulse);
+  if (carried.ring && !music.ring.fired) Object.assign(music.ring, { fired: true }, carried.ring);
+  carried.beat = false;
+  carried.pulse = carried.ring = null;
   return music;
 }
 
@@ -25,6 +49,11 @@ export function onMusicFrame(listener: (music: MusicState) => void): () => void 
 /** Forget the current song's tempo (a new track started). */
 export function musicNewSong(): void {
   engine.newSong();
+}
+
+/** The listener jumped within the same song: clear the climax cooldown. */
+export function musicSeek(): void {
+  engine.seek();
 }
 
 export function resetMusic(): void {

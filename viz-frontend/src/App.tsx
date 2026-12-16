@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Config, Ripple } from "./types";
-import { getMusic, musicNewSong } from "./audio/live";
+import { getMusic, musicNewSong, musicSeek } from "./audio/live";
 import { RIPPLE_LIFETIME, RIPPLE_MAX } from "./constants";
 import {
   useSpotifyData,
@@ -90,11 +90,25 @@ const App: React.FC = () => {
       ? screenMetadata.song
       : spotifyData.song;
   const funLab = useFunModeLab(funLabEnabled, captureStream, song, subscribePcm);
-  // A new track: let the engine find the new tempo from scratch.
-  const songIdentity = `${song.title}|${song.artists}`;
+  // A new track, or the same one restarted (back to the start, repeat-one):
+  // the engine finds the tempo from scratch and Fun Mode starts over. A jump
+  // within the track (scrubbing) keeps the tempo but clears Fun Mode's
+  // cooldown, so the drop jumped to can still fire.
+  const songIdentity = song.id || `${song.title}|${song.artists}`;
+  const playbackRef = useRef<{ id: string; position?: number; at: number; playing: boolean } | null>(null);
   useEffect(() => {
-    musicNewSong();
-  }, [songIdentity]);
+    const now = performance.now();
+    const last = playbackRef.current;
+    playbackRef.current = { id: songIdentity, position: song.position, at: now, playing: song.is_playing };
+    if (!last || last.id !== songIdentity) {
+      musicNewSong();
+      return;
+    }
+    if (song.position === undefined || last.position === undefined) return;
+    const expected = last.position + (last.playing ? (now - last.at) / 1000 : 0);
+    if (song.position < 3 && last.position > 8) musicNewSong();
+    else if (Math.abs(song.position - expected) > 4) musicSeek();
+  }, [song, songIdentity]);
   const isPlaying = native.available ? native.isPlaying : spotifyData.isPlaying;
   // In the desktop app the track card shows only while Spotify is open; with
   // other audio sources it's a pure visualizer.
@@ -259,9 +273,9 @@ const App: React.FC = () => {
 
       const current = renderStateRef.current;
       const music = getMusic();
-      // Each bass pulse sends a ring of light out from the artwork.
-      if (music.pulse.fired && current.config.ripples) {
-        ripplesRef.current.push({ startTime: now, level: music.pulse.level, downbeat: music.pulse.downbeat });
+      // Rings of light leave the artwork on the beat (see MusicState.ring).
+      if (music.ring.fired && current.config.ripples) {
+        ripplesRef.current.push({ startTime: now, level: music.ring.level, downbeat: music.ring.downbeat });
       }
       if (ripplesRef.current.length > 0) {
         ripplesRef.current = ripplesRef.current

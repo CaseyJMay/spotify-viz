@@ -169,6 +169,11 @@ export const CLIMAX_GAP_MS = ENGINE_TUNING.climaxGapMs;
 export interface MusicState {
   time: number;
   silent: boolean;
+  /**
+   * Counts track changes, restarts and seeks. Whatever keeps per-song state
+   * (Fun Mode's runs and cooldowns) starts over when it changes.
+   */
+  songEpoch: number;
   /** 25 bands, 0..1, each relative to its own recent peak, smoothed for display. */
   spectrum: number[];
   /** The same 25 bands with a much quicker response: snaps up on a hit and
@@ -191,8 +196,18 @@ export interface MusicState {
   beat: BeatState;
   /** Even, consistent swells on the bass hits. Prefer this to kick for visuals. */
   pulse: PulseState;
+  /** When to send a light ring out from the artwork: on the beat grid when the
+   *  tempo is locked (every beat with bass under it; only the bar's first beat
+   *  in calm passages), on bass hits otherwise. Even, unlike raw kicks, which
+   *  in rap and trap rarely sit on every beat. */
+  ring: { fired: boolean; level: number; downbeat: boolean };
   /** Bass level smoothed slowly (~0.4 s), for breathing rather than hitting. */
   low: number;
+  /** How hard the bass is pushing right now, 0..1: swells within a few
+   *  hundredths of a second on every bass note and falls back over about a
+   *  quarter of a second. Measured against the song's recent bass peaks, so it
+   *  uses its whole range in quiet and loud songs alike. For auras and glows. */
+  breath: number;
   section: SectionState;
 }
 
@@ -315,6 +330,8 @@ export class MusicEngine {
   private peaks = new Float64Array(BAND_COUNT);
   private display = new Float64Array(BAND_COUNT);
   private displayFast = new Float64Array(BAND_COUNT);
+  private breathPeak = 0.05;
+  private breathFloor = 0;
   private legacy = new Float64Array(BAND_COUNT);
   private kick = new OnsetDetector(120, 2.2, 0.035, 160, 0.45);
   private snare = new OnsetDetector(110, 2.4, 0.03, 140, 0.35);
@@ -385,6 +402,7 @@ export class MusicEngine {
   readonly state: MusicState = {
     time: 0,
     silent: true,
+    songEpoch: 0,
     spectrum: new Array(BAND_COUNT).fill(0),
     spectrumFast: new Array(BAND_COUNT).fill(0),
     bands: {},
@@ -411,7 +429,9 @@ export class MusicEngine {
       pulse: 0,
     },
     pulse: { value: 0, fired: false, level: 0, lastAt: -Infinity, downbeat: false, count: 0 },
+    ring: { fired: false, level: 0, downbeat: false },
     low: 0,
+    breath: 0,
     section: { kind: "silent", since: 0, intensity: 0, trend: 0, climax: false, climaxStrength: 0, lastClimaxAt: -Infinity, tension: 0, climaxKind: null, bassPresent: false, bassGapMs: 0 },
   };
   private recentKickStrengths: number[] = [];
@@ -523,7 +543,18 @@ export class MusicEngine {
 
     // ---- the bass pulse
     s.low += (s.bass - s.low) * follow(dt, 400);
+    // Breath: the raw bass (no display smoothing), between a slowly tracked
+    // floor and the recent peak, so steady bass reads low and each push reads high.
+    let rawBass = 0;
+    for (let b = 0; b <= 6; b++) rawBass += Math.max(0, raw[b] || 0);
+    rawBass /= 7;
+    this.breathPeak = Math.max(rawBass, this.breathPeak * Math.exp(-dt / 6000), ref * 0.02);
+    this.breathFloor += (Math.min(rawBass, this.breathFloor) - this.breathFloor) * follow(dt, 120);
+    this.breathFloor += (rawBass - this.breathFloor) * follow(dt, 2500);
+    const push = silent ? 0 : clamp(Math.pow(Math.max(0, rawBass - this.breathFloor * 0.85) / Math.max(1e-6, this.breathPeak - this.breathFloor * 0.85), 0.8));
+    s.breath += (push - s.breath) * follow(dt, push > s.breath ? 35 : 240);
     this.updatePulse(now);
+    this.updateRing();
 
     // ---- sections
     this.updateSection(now, dt, total);
@@ -532,6 +563,10 @@ export class MusicEngine {
 
   /** A new track: drop the old tempo so the next one locks quickly. */
   newSong(): void {
+    this.state.songEpoch += 1;
+    // How busy the kick is, and when it last was, belong to the old song too.
+    this.songKickRate = 0;
+    this.lastKickRichAt = -Infinity;
     this.odf = [];
     this.odfTime = -1;
     this.candidateBpm = 0;
@@ -559,6 +594,21 @@ export class MusicEngine {
     this.bassReturnFloor = -120;
     Object.assign(this.state.section, { tension: 0, lastClimaxAt: -Infinity, bassPresent: false, bassGapMs: 0 });
     Object.assign(this.state.beat, { bpm: 0, confidence: 0, locked: false, pulse: 0, nextAt: Infinity });
+  }
+
+  /**
+   * The listener jumped within the same song (scrubbed or skipped ahead). The
+   * tempo still holds, but the climax cooldown belongs to the part they left:
+   * the drop they jumped to should be able to fire.
+   */
+  seek(): void {
+    this.state.songEpoch += 1;
+    this.climaxRecent = [];
+    this.tensionFor = 0;
+    this.climaxBass = -120;
+    this.bassReturnUntil = 0;
+    this.bassReturnFloor = -120;
+    Object.assign(this.state.section, { tension: 0, lastClimaxAt: -Infinity });
   }
 
   reset(): void {
@@ -774,6 +824,27 @@ export class MusicEngine {
     }
 
     pulse.value = this.state.silent ? 0 : pulse.level * pulseShape(now - pulse.lastAt);
+  }
+
+  private updateRing(): void {
+    const { beat, pulse, ring, section, silent } = this.state;
+    ring.fired = false;
+    if (silent) return;
+    const onGrid = beat.locked && beat.confidence > 0.5 && this.period > 0;
+    if (onGrid) {
+      if (!beat.isBeat) return;
+      const downbeat = beat.count % 4 === this.downbeatSlot;
+      const calm = section.kind === "calm" || section.kind === "breakdown";
+      const bass = section.bassPresent || this.state.low > 0.3;
+      if (!bass || (calm && !downbeat)) return;
+      ring.fired = true;
+      ring.downbeat = downbeat;
+      ring.level = clamp(0.6 + 0.4 * Math.max(this.state.low, this.state.breath), 0.6, 1);
+    } else if (pulse.fired) {
+      ring.fired = true;
+      ring.downbeat = pulse.downbeat;
+      ring.level = pulse.level;
+    }
   }
 
   /**

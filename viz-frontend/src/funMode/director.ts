@@ -44,6 +44,8 @@ export interface FunDirectorTelemetry {
 
 export interface FunDirectorState {
   startedAt: number;
+  /** The engine's song epoch this state belongs to. */
+  songEpoch: number;
   lastMomentAt: number;
   /** A drop being sustained: when its last animation landed and how many so far. */
   run: { lastAt: number; count: number; climaxAt: number } | null;
@@ -85,6 +87,7 @@ function clamp(value: number, min = 0, max = 1): number {
 export function createFunDirectorState(now: number): FunDirectorState {
   return {
     startedAt: now,
+    songEpoch: -1,
     lastMomentAt: -Infinity,
     run: null,
     tempoBpm: 0,
@@ -128,7 +131,13 @@ export function updateFunDirector(
     downbeat: beat.isDownbeat,
   };
 
-  // A run ends with silence, or a new song (the engine forgets its climax).
+  // A new song, a restart or a seek: nothing carries over from before.
+  if (state.songEpoch !== music.songEpoch) {
+    state.songEpoch = music.songEpoch;
+    state.run = null;
+    state.lastMomentAt = -Infinity;
+  }
+  // A run ends with silence, or when the engine forgets its climax.
   if (music.silent || (state.run && section.lastClimaxAt !== state.run.climaxAt)) state.run = null;
 
   // Sustaining a drop: the next animation every 2 bars, while the bass holds.

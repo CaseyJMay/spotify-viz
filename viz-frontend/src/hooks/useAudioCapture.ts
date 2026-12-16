@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bands } from "../types";
 import { computeBands, BUCKET_COUNT } from "../audio/buckets";
+import { PcmSpectrum, catchUpTimes } from "../audio/offline";
 import { feedMusic, resetMusic } from "../audio/live";
 import { recordDiagnostic } from "../diagnostics";
 import { desktopPlatform, getBridge, isDesktopApp } from "../native/bridge";
@@ -22,6 +23,8 @@ export interface PcmCaptureChunk {
 export type PcmCaptureListener = (chunk: PcmCaptureChunk) => void;
 
 const FFT_SIZE = 2048;
+// Raw audio kept for analysing the moments between slow frames (about 0.35 s).
+const CATCH_UP_SIZE = 16384;
 // Lower smoothing keeps the snappy response of the original raw-FFT pipeline.
 // The music engine does its own smoothing; detection needs the raw spectrum.
 const SMOOTHING_TIME_CONSTANT = 0;
@@ -147,6 +150,15 @@ export function useAudioCapture(capturePcm = false) {
       analyser.fftSize = FFT_SIZE;
       analyser.smoothingTimeConstant = SMOOTHING_TIME_CONSTANT;
       source.connect(analyser);
+      // A second tap that only keeps the recent raw audio, for catching up
+      // after slow frames (see catchUpTimes).
+      const catchUp = audioCtx.createAnalyser();
+      catchUp.fftSize = CATCH_UP_SIZE;
+      source.connect(catchUp);
+      const catchUpPcm = new Float32Array(CATCH_UP_SIZE);
+      const catchUpSpectrum = new PcmSpectrum(FFT_SIZE);
+      const catchUpSpanMs = ((CATCH_UP_SIZE - FFT_SIZE) / audioCtx.sampleRate) * 1000 - 5;
+      let lastFedAt = 0;
       if (capturePcm) {
         const pcmProcessor = audioCtx.createScriptProcessor(4096, 1, 1);
         const pcmMute = audioCtx.createGain();
@@ -192,8 +204,22 @@ export function useAudioCapture(capturePcm = false) {
         const analyserNode = analyserRef.current;
         const data = dataRef.current;
         if (analyserNode && data) {
-          analyserNode.getFloatFrequencyData(data);
           const now = performance.now();
+          // Slow frames: analyse the moments in between first, so short hits
+          // (hi-hats, snares) aren't missed and the tempo stays right.
+          const between = catchUpTimes(lastFedAt, now, catchUpSpanMs);
+          if (between.length) {
+            catchUp.getFloatTimeDomainData(catchUpPcm);
+            for (const at of between) {
+              const end = CATCH_UP_SIZE - Math.round(((now - at) / 1000) * audioCtx.sampleRate);
+              const db = catchUpSpectrum.analyse(catchUpPcm, end);
+              const catchUpBands = computeBands(db, audioCtx.sampleRate, FFT_SIZE);
+              for (let i = 0; i < BUCKET_COUNT; i++) bandValues[i] = catchUpBands[`bucket${i + 1}`] || 0;
+              feedMusic(bandValues, at, true);
+            }
+          }
+          lastFedAt = now;
+          analyserNode.getFloatFrequencyData(data);
           const frameBands = computeBands(data, audioCtx.sampleRate, analyserNode.fftSize);
           for (let i = 0; i < BUCKET_COUNT; i++) bandValues[i] = frameBands[`bucket${i + 1}`] || 0;
           feedMusic(bandValues, now);

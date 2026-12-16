@@ -31,6 +31,8 @@ function toSong(track: NativeTrack): Song {
     is_playing: track.state === "playing",
     duration: track.duration,
     album: track.album,
+    id: track.id,
+    position: track.position,
   };
 }
 

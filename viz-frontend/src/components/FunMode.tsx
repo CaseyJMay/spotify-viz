@@ -105,6 +105,7 @@ export const FunMode: React.FC<FunModeProps> = ({ enabled, onObservation }) => {
   const [flashes, setFlashes] = useState<number[]>([]);
   const stageRef = useRef<HTMLDivElement>(null);
   const directorRef = useRef(createFunDirectorState(performance.now()));
+  const epochRef = useRef(-1);
   const queueRef = useRef<FunMoment[]>([]);
   const nextIdRef = useRef(1);
   const sideRef = useRef(Math.random() < 0.5 ? -1 : 1);
@@ -249,6 +250,11 @@ export const FunMode: React.FC<FunModeProps> = ({ enabled, onObservation }) => {
       stageRef.current?.style.setProperty("--fun-pulse", music.pulse.value.toFixed(3));
       updateRave(raveRef, music, now);
 
+      // A new song, restart or seek: anything still waiting was for the old one.
+      if (music.songEpoch !== epochRef.current) {
+        epochRef.current = music.songEpoch;
+        queueRef.current = [];
+      }
       const moment = updateFunDirector(directorRef.current, music, now);
       if (moment) {
         // A drop replaces anything still waiting; otherwise keep one in line.

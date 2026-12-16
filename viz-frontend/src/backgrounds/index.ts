@@ -276,11 +276,240 @@ const deepSpace: Background = {
   },
 };
 
+// ---- Nebula: Deep space's cousin. Soft clouds of gas in the album's colours
+// drift and turn very slowly over a fine star field; the gas brightens and
+// swells a little with the bass, and the stars twinkle with the treble.
+
+const nebulaCache = { key: "", layers: [] as HTMLCanvasElement[] };
+
+function valueNoise(seed: number): (x: number, y: number) => number {
+  const grid = 64;
+  const values = new Float32Array(grid * grid);
+  for (let i = 0; i < values.length; i++) values[i] = hash(i * 1.37 + seed * 101.3);
+  const at = (x: number, y: number) => values[((y % grid) + grid) % grid * grid + (((x % grid) + grid) % grid)];
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  return (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    const tx = smooth(x - xi), ty = smooth(y - yi);
+    const a = at(xi, yi), b = at(xi + 1, yi), c = at(xi, yi + 1), d = at(xi + 1, yi + 1);
+    return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+  };
+}
+
+/** A tileable-enough cloud of gas in one colour: fractal noise, shaped into wisps. */
+function buildNebulaLayer(color: string, seed: number, size = 200): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext("2d")!;
+  const image = g.createImageData(size, size);
+  const noise = valueNoise(seed);
+  const rgb = color.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  const [r, gr, b] = rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : [120, 110, 180];
+  // Saturate, then lift: gas should glow in colour, not grey.
+  const avg = (r + gr + b) / 3;
+  const top = Math.max(1, r, gr, b);
+  const lift = (v: number) => Math.min(255, (avg + (v - avg) * 1.8) * Math.max(1, 200 / top) + 12);
+  const fbm = (x: number, y: number) => {
+    let n = 0, amp = 0.5, f = 1;
+    for (let o = 0; o < 5; o++) { n += noise(x * f + o * 13.1, y * f - o * 7.7) * amp; amp *= 0.5; f *= 2.03; }
+    return n / 0.97;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Large structures (about four across), domain-warped into wisps.
+      const u = (x / size) * 4, v = (y / size) * 4;
+      const wx = fbm(u + 3.7, v - 1.2), wy = fbm(u - 5.1, v + 8.3);
+      const n = fbm(u + wx * 1.8, v + wy * 1.8);
+      // Fade towards the edges so the layer has no visible border.
+      const dx = x / size - 0.5, dy = y / size - 0.5;
+      const edge = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy) * 2.05);
+      const density = Math.pow(Math.max(0, n - 0.38) / 0.62, 1.35) * edge * edge;
+      const i = (y * size + x) * 4;
+      image.data[i] = lift(r); image.data[i + 1] = lift(gr); image.data[i + 2] = lift(b);
+      image.data[i + 3] = Math.round(Math.min(1, density * 2.2) * 255);
+    }
+  }
+  g.putImageData(image, 0, 0);
+  return canvas;
+}
+
+const nebula: Background = {
+  name: "Nebula",
+  description: "Slow clouds of gas in the album's colours, over a fine star field",
+  draw: (params) => {
+    paintTransitionBase(params, 0.1);
+    const { ctx, canvas, music, song, gradientColors } = params;
+    const scene = getMusicalScene(song, music);
+    const { energy } = scene;
+    const time = performance.now() / 1000;
+    const size = Math.max(canvas.width, canvas.height);
+
+    const key = gradientColors.slice(0, 3).join("|");
+    if (key !== nebulaCache.key) {
+      nebulaCache.key = key;
+      nebulaCache.layers = [0, 1, 2].map((i) => buildNebulaLayer(colorAt(gradientColors, i), i + 1));
+    }
+
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    ctx.imageSmoothingEnabled = true;
+    nebulaCache.layers.forEach((layer, i) => {
+      const scale = size * (1.25 + i * 0.22) * (1 + energy.bass * 0.035);
+      const angle = time * (0.006 + i * 0.003) * (i % 2 ? -1 : 1) + i * 2.1;
+      const x = canvas.width * (0.5 + Math.sin(time * 0.013 + i * 2) * 0.12);
+      const y = canvas.height * (0.5 + Math.cos(time * 0.011 + i * 1.3) * 0.1);
+      ctx.globalAlpha = (0.62 - i * 0.12) * (0.78 + energy.bass * 0.4);
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.drawImage(layer, -scale / 2, -scale / 2, scale, scale);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    });
+    ctx.globalAlpha = 1;
+
+    // Stars: fine and many, a few bright ones with a soft glow.
+    for (let index = 0; index < 220; index += 1) {
+      const depth = hash(index + 71);
+      const x = hash(index * 3.1) * canvas.width + Math.sin(time * 0.01 + index) * 2;
+      const y = hash(index * 7.7 + 2) * canvas.height;
+      const twinkle = 0.65 + 0.35 * Math.sin(time * (0.6 + depth * 1.8) + index * 4.1);
+      const bright = depth > 0.94;
+      const radius = bright ? 1.3 : 0.35 + depth * 0.7;
+      const alpha = (0.18 + depth * 0.5) * twinkle * (0.85 + energy.highs * 0.35);
+      if (bright) {
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, 9);
+        glow.addColorStop(0, `rgba(255, 252, 245, ${alpha * 0.55})`);
+        glow.addColorStop(1, "rgba(255, 252, 245, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - 9, y - 9, 18, 18);
+      }
+      ctx.fillStyle = `rgba(255, 252, 245, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    paintVignette(ctx, canvas, 0.62);
+  },
+};
+
+// ---- Spotlight: a dark room and one beam of light falling on the record, as if
+// it were on a turntable on stage. Dust drifts in the beam and catches the light
+// with the treble; the beam itself breathes with the bass.
+
+let spotlightLayer: HTMLCanvasElement | null = null;
+const motes = Array.from({ length: 110 }, (_, i) => ({
+  x: hash(i * 2.3 + 1),
+  y: hash(i * 5.9 + 3),
+  speed: 0.004 + hash(i * 9.1) * 0.012,
+  size: 0.5 + hash(i * 4.4) * 1.4,
+  phase: hash(i * 6.7) * 100,
+}));
+
+const spotlight: Background = {
+  name: "Spotlight",
+  description: "One soft beam of light on the record, with dust drifting through it",
+  draw: (params) => {
+    paintTransitionBase(params, 0.06);
+    const { ctx, canvas, music, song, gradientColors } = params;
+    const scene = getMusicalScene(song, music);
+    const { energy } = scene;
+    const time = performance.now() / 1000;
+    const w = canvas.width, h = canvas.height;
+    const cx = w / 2, cy = h / 2;
+    const tint = colorAt(gradientColors, 0);
+    const sway = Math.sin(time * 0.07) * w * 0.015;
+    const topHalf = w * 0.05, bottomHalf = Math.min(w * 0.36, h * 0.55);
+    const sourceY = -h * 0.08;
+    const floorY = h * 1.02;
+    const beamPower = 0.75 + energy.bass * 0.5;
+
+    // The beam: a cone from above, brightest at its centre line and fading
+    // down. Drawn small and scaled up, so its edges are soft like real light.
+    const lowW = Math.max(32, Math.round(w / 8)), lowH = Math.max(32, Math.round(h / 8));
+    if (!spotlightLayer) spotlightLayer = document.createElement("canvas");
+    if (spotlightLayer.width !== lowW || spotlightLayer.height !== lowH) { spotlightLayer.width = lowW; spotlightLayer.height = lowH; }
+    const beam = spotlightLayer.getContext("2d")!;
+    beam.setTransform(1, 0, 0, 1, 0, 0);
+    beam.clearRect(0, 0, lowW, lowH);
+    beam.setTransform(lowW / w, 0, 0, lowH / h, 0, 0);
+    beam.save();
+    beam.globalCompositeOperation = "lighter";
+    beam.beginPath();
+    beam.moveTo(cx + sway - topHalf, sourceY);
+    beam.lineTo(cx + sway + topHalf, sourceY);
+    beam.lineTo(cx + bottomHalf, floorY);
+    beam.lineTo(cx - bottomHalf, floorY);
+    beam.closePath();
+    beam.clip();
+    const across = beam.createLinearGradient(cx - bottomHalf, 0, cx + bottomHalf, 0);
+    across.addColorStop(0, "rgba(255, 248, 235, 0)");
+    across.addColorStop(0.5, `rgba(255, 248, 235, ${0.09 * beamPower})`);
+    across.addColorStop(1, "rgba(255, 248, 235, 0)");
+    beam.fillStyle = across;
+    beam.fillRect(0, 0, w, h);
+    const down = beam.createLinearGradient(0, sourceY, 0, floorY);
+    down.addColorStop(0, withAlpha(tint, 0.16 * beamPower));
+    down.addColorStop(0.55, withAlpha(tint, 0.06 * beamPower));
+    down.addColorStop(1, withAlpha(tint, 0.02));
+    beam.fillStyle = down;
+    beam.fillRect(0, 0, w, h);
+    // Faint shafts inside the beam, shifting very slowly.
+    for (let k = 0; k < 5; k++) {
+      const offset = Math.sin(time * (0.05 + k * 0.013) + k * 2.4) * 0.7;
+      const x0 = cx + sway + offset * topHalf, x1 = cx + offset * bottomHalf;
+      const shaft = beam.createLinearGradient(0, sourceY, 0, floorY);
+      shaft.addColorStop(0, `rgba(255, 250, 240, ${0.05 * beamPower})`);
+      shaft.addColorStop(1, "rgba(255, 250, 240, 0)");
+      beam.strokeStyle = shaft;
+      beam.lineWidth = 18 + k * 9;
+      beam.beginPath();
+      beam.moveTo(x0, sourceY);
+      beam.lineTo(x1, floorY);
+      beam.stroke();
+    }
+    beam.restore();
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(spotlightLayer, 0, 0, w, h);
+    // Dust, only visible inside the beam.
+    for (const m of motes) {
+      const y = ((m.y + time * m.speed * (m.phase % 2 > 1 ? 1 : -0.6)) % 1 + 1) % 1;
+      const py = sourceY + y * (floorY - sourceY);
+      const half = topHalf + (bottomHalf - topHalf) * y;
+      const px = cx + sway * (1 - y) + (m.x * 2 - 1) * half + Math.sin(time * 0.3 + m.phase) * 6;
+      const inBeam = 1 - Math.abs(px - cx) / half;
+      const glint = Math.max(0, Math.sin(time * (0.8 + m.speed * 40) + m.phase));
+      const a = inBeam * (0.12 + glint * glint * (0.25 + energy.highs * 0.45)) * (1 - y * 0.5);
+      if (a < 0.02) continue;
+      ctx.fillStyle = `rgba(255, 250, 238, ${a})`;
+      ctx.beginPath();
+      ctx.arc(px, py, m.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Where the light lands: a warm pool around the record.
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    const pool = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(w, h) * (0.42 + energy.bass * 0.05));
+    pool.addColorStop(0, withAlpha(tint, 0.14 * beamPower));
+    pool.addColorStop(1, withAlpha(tint, 0));
+    ctx.fillStyle = pool;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+    paintVignette(ctx, canvas, 0.78);
+  },
+};
+
 export const BACKGROUNDS: Record<string, Background> = {
   chromaticAtmosphere,
   albumDreamscape,
   liquidLight,
   deepSpace,
+  nebula,
+  spotlight,
 };
 
 export const DEFAULT_BACKGROUND = "deepSpace";

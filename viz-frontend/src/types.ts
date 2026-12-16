@@ -6,6 +6,10 @@ export interface Song {
   is_playing: boolean;
   /** Track length in seconds, when known (desktop app). */
   duration?: number;
+  /** Spotify's id for the track, when known (desktop app). */
+  id?: string;
+  /** Seconds into the track at the last reading, when known (desktop app). */
+  position?: number;
   album?: string;
   artist_icon?: string;
   genres?: string[];
