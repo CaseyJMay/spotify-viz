@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Song } from "../types";
 import { HaloMark } from "./HaloMark";
+import { desktopPlatform } from "../native/bridge";
 import "./NowPlaying.css";
 
 interface Transport {
@@ -31,10 +32,11 @@ function formatTime(seconds: number): string {
 }
 
 const Icon = {
+  // An orbit around the record, like the Orbit tile in Settings.
   visual: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="7.5" />
-      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+      <ellipse cx="12" cy="12" rx="9.5" ry="4.5" transform="rotate(-20 12 12)" />
+      <circle cx="12" cy="12" r="3" />
     </svg>
   ),
   settings: (
@@ -54,19 +56,23 @@ const Icon = {
       <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
     </svg>
   ),
+  // Transport glyphs are all filled, so play, pause and skip share one weight.
   previous: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M18 6l-8 6 8 6V6zM6 6v12" />
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M18.4 6.2v11.6a.6.6 0 0 1-.94.5L9.6 12.5a.6.6 0 0 1 0-1l7.86-5.8a.6.6 0 0 1 .94.5z" />
+      <rect x="5.6" y="5.6" width="2.2" height="12.8" rx="1.1" />
     </svg>
   ),
   next: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6 6l8 6-8 6V6zM18 6v12" />
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M5.6 6.2v11.6a.6.6 0 0 0 .94.5l7.86-5.8a.6.6 0 0 0 0-1L6.54 5.7a.6.6 0 0 0-.94.5z" />
+      <rect x="16.2" y="5.6" width="2.2" height="12.8" rx="1.1" />
     </svg>
   ),
   pause: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-      <path d="M9 6v12M15 6v12" />
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="6.8" y="5.5" width="3.6" height="13" rx="1.2" />
+      <rect x="13.6" y="5.5" width="3.6" height="13" rx="1.2" />
     </svg>
   ),
   play: (
@@ -124,7 +130,7 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
     <div className={"now-playing" + (chromeVisible ? "" : " now-playing--idle") + (desktop ? " now-playing--desktop" : "")}>
       <header className="np-top np-chrome">
         <div className="np-brand">
-          <HaloMark size={22} strokeWidth={2.6} />
+          <HaloMark size={20} compact />
           <span>vizjam</span>
         </div>
         <div className="np-actions">
@@ -148,6 +154,29 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
       <div className={"np-toast" + (toast ? " np-toast--visible" : "")} role="status" aria-live="polite">
         {toast}
       </div>
+
+      {!showTrack && desktop && (
+        // Spotify isn't open (or nothing is playing in it): the visuals still
+        // follow whatever the computer plays, so say what to do.
+        <footer className="np-bottom">
+          <div className="np-track np-track--empty">
+            <span className="np-rule" aria-hidden="true" />
+            <div className="np-text">
+              <div className="np-live np-live--paused">
+                <span className="np-live__eq" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span className="np-live__state">Listening</span>
+                <span className="np-live__dot" aria-hidden="true" />
+                <span className="np-live__source">{desktopPlatform() === "mac" ? "Your Mac" : "Your computer"}</span>
+              </div>
+              <p className="np-empty">Play something in Spotify to see it here.</p>
+            </div>
+          </div>
+        </footer>
+      )}
 
       {showTrack && (
         <footer className="np-bottom">

@@ -46,6 +46,8 @@ export interface VizJamBridge {
   onCommand?(callback: (command: DesktopCommand) => void): () => void;
   // Linux (0.4+): the default output changed (headphones, HDMI…).
   onAudioSourceChange?(callback: (sink: string) => void): () => void;
+  /** The window was shown, hidden (closed to the menu bar) or minimised. */
+  onWindowVisible?(callback: (visible: boolean) => void): () => void;
   // 0.6+: companion screens (the Car Thing) connected through the local link.
   link?: {
     onActive(callback: (active: boolean) => void): () => void;

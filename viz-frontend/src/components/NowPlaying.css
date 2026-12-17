@@ -24,26 +24,33 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 24px 0 28px;
+  padding: 0 var(--ag-gutter);
 }
-.now-playing--desktop .np-top { padding-left: 92px; }
+/* Clear the macOS window buttons. */
+.now-playing--desktop .np-top { padding-left: max(92px, var(--ag-gutter)); }
 .np-brand { display: flex; align-items: center; gap: 10px; opacity: 0.8; font-size: 14px; letter-spacing: 0.14em; user-select: none; }
 .np-actions { display: flex; gap: 10px; }
 
 /* ---------- style toast ---------- */
+/* Sits in the top bar's row, level with the buttons, where it never lands on
+   the visuals. */
 .np-toast {
   position: absolute;
-  top: 92px;
+  top: 16px;
   left: 50%;
+  height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
   transform: translate(-50%, -6px);
-  padding: 8px 20px 9px;
+  padding: 0 20px 1px;
   border: 1px solid var(--ag-line);
   border-radius: 999px;
-  background: rgba(14, 11, 24, 0.5);
+  background: var(--ag-sheet);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   font-family: var(--ag-serif);
-  font-size: 24px;
+  font-size: 21px;
   font-style: italic;
   opacity: 0;
   transition: opacity 400ms var(--ag-ease), transform 400ms var(--ag-ease);
@@ -54,12 +61,12 @@
 /* ---------- bottom: track ---------- */
 .np-bottom {
   position: absolute;
-  left: clamp(20px, 4vw, 56px);
-  right: clamp(20px, 4vw, 56px);
+  left: var(--ag-gutter);
+  right: var(--ag-gutter);
   bottom: clamp(20px, 4.5vh, 44px);
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 16px;
 }
 .np-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; }
 .np-track { display: flex; align-items: stretch; gap: 18px; min-width: 0; flex: 1 1 360px; animation: np-track-in 900ms var(--ag-ease) both; }
@@ -80,7 +87,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -121,20 +128,44 @@
 .np-sep { flex: none; width: 14px; height: 1px; background: var(--ag-ink-4); }
 .np-album { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--ag-serif); font-style: italic; font-size: 16px; color: var(--ag-ink-3); }
 
+/* No track: one quiet line saying what to do. */
+.np-track--empty { flex: none; }
+.np-empty {
+  margin: 0;
+  font-family: var(--ag-serif);
+  font-style: italic;
+  font-size: clamp(22px, 2.4vw, 32px);
+  line-height: 1.15;
+  color: var(--ag-ink-2);
+}
+
 /* ---------- transport ---------- */
 .np-transport { display: flex; align-items: center; gap: 8px; }
 .np-transport button { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; cursor: pointer; transition: background 200ms ease, transform 200ms var(--ag-ease), color 200ms ease; }
 .np-transport__skip { width: 48px; height: 48px; border-radius: 50%; color: var(--ag-ink-2); background: transparent; }
 .np-transport__skip:hover { color: var(--ag-ink); background: var(--ag-glass); }
-.np-transport__main { width: 60px; height: 60px; border-radius: 50%; color: var(--ag-ink); background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px var(--ag-line-strong); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); }
-.np-transport__main:hover { background: rgba(255, 255, 255, 0.14); }
+.np-transport__main { width: 60px; height: 60px; border-radius: 50%; color: var(--ag-ink); background: var(--ag-glass-hover); box-shadow: inset 0 0 0 1px var(--ag-line-strong); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); }
+.np-transport__main:hover { background: rgba(255, 255, 255, 0.16); }
 .np-transport button:active { transform: scale(0.94); }
 .np-transport svg { width: 20px; height: 20px; }
+.np-transport .np-transport__main svg { width: 22px; height: 22px; }
 
 /* ---------- progress ---------- */
-.np-progress { display: flex; align-items: center; gap: 18px; font-size: 11.5px; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; color: var(--ag-ink-3); }
-.np-progress__time { min-width: 38px; }
-.np-progress__time--end { text-align: right; color: var(--ag-ink-4); }
+/* The bar runs the full width of the card, from the album-colour rule to the
+   right margin; the times sit under its ends. */
+.np-progress {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "bar bar bar" "now . end";
+  row-gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--ag-ink-3);
+}
+.np-progress__track { grid-area: bar; }
+.np-progress__time { grid-area: now; }
+.np-progress__time--end { grid-area: end; text-align: right; color: var(--ag-ink-4); }
 /* A hairline that fades in and out at its ends, so it sits in the scene
    rather than across it. */
 .np-progress__track {

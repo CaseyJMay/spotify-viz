@@ -171,6 +171,8 @@ function createWindow() {
   });
   win.on("resize", rememberBounds);
   win.on("move", rememberBounds);
+  // Tell the page when nobody can see it, so it stops drawing.
+  for (const event of ["show", "hide", "minimize", "restore"]) win.on(event, sendWindowVisible);
   // Closing the window keeps VizJam in the menu bar; Quit lives in the menu.
   win.on("close", (event) => {
     if (!quitting) {
@@ -322,6 +324,14 @@ async function poll() {
 }
 
 ipcMain.handle("track:get", () => lastTrack);
+
+function windowVisible() {
+  return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
+}
+function sendWindowVisible() {
+  if (win && !win.isDestroyed()) win.webContents.send("window:visible", windowVisible());
+}
+ipcMain.handle("window:visible", () => windowVisible());
 
 // ---------- companion screens (the Car Thing) ----------
 // The page publishes beat data only while something is connected.

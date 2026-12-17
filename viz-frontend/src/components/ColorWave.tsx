@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from "react";
 import { getMusic } from "../audio/live";
 import { ALBUM_RADIUS } from "../constants";
+import { sceneScale } from "../canvas/sceneScale";
 import { vividColor } from "../visualizers/visualizerUtils";
+import { onVisibilityChange, windowHidden } from "../native/visibility";
 import "./ColorWave.css";
 
 // Color wave: the scene rests in black and white, and colour breathes out of
@@ -63,6 +65,8 @@ export const ColorWave: React.FC<ColorWaveProps> = ({ mode, getColors }) => {
     let epoch = -1;
 
     const draw = (now: number) => {
+      // Pause with the main scene while the window is hidden.
+      if (windowHidden()) return;
       frame = requestAnimationFrame(draw);
       const dt = Math.min(100, Math.max(1, now - last));
       last = now;
@@ -91,13 +95,15 @@ export const ColorWave: React.FC<ColorWaveProps> = ({ mode, getColors }) => {
       flood = follow(flood, floodKick, dt, 260, 2600);
 
       const corner = Math.hypot(window.innerWidth, window.innerHeight) / 2;
+      // The record's size on screen (it shrinks in a small window).
+      const R = ALBUM_RADIUS * sceneScale();
       // How far colour reaches: the record and its aura at rest, far past it on
       // a hit, further on a bar, the whole screen on a drop.
       const reachT = clamp01(0.6 * bloom + 0.5 * bar);
       const reach = Math.max(
         // At rest it still covers the aura, so the aura's glow keeps its tint
         // and never pulses white.
-        ALBUM_RADIUS * (1.7 + 2.0 * reachT) + (corner - ALBUM_RADIUS) * Math.pow(reachT, 1.3) * 1.05,
+        R * (1.7 + 2.0 * reachT) + (corner - R) * Math.pow(reachT, 1.3) * 1.05,
         flood * (corner + 200),
       );
       // How much colour inside it.
@@ -127,8 +133,8 @@ export const ColorWave: React.FC<ColorWaveProps> = ({ mode, getColors }) => {
           const b = vividColor(palette, 1);
           const c = vividColor(palette, 2);
           // The record keeps its own look; the colour lives in the light around it.
-          const edge = ALBUM_RADIUS * 0.95;
-          const out = Math.max(reach, ALBUM_RADIUS * 1.6);
+          const edge = R * 0.95;
+          const out = Math.max(reach, R * 1.6);
           const mid = edge + (out - edge) * 0.45;
           prism.style.opacity = amount.toFixed(3);
           prism.style.background =
@@ -138,7 +144,15 @@ export const ColorWave: React.FC<ColorWaveProps> = ({ mode, getColors }) => {
       }
     };
     frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    const stopWatching = onVisibilityChange(() => {
+      cancelAnimationFrame(frame);
+      last = performance.now();
+      if (!windowHidden()) frame = requestAnimationFrame(draw);
+    });
+    return () => {
+      stopWatching();
+      cancelAnimationFrame(frame);
+    };
   }, [mode]);
 
   if (mode === "off") return null;

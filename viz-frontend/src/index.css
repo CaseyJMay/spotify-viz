@@ -13,6 +13,8 @@
   --ag-glass: rgba(255, 255, 255, 0.05);
   --ag-glass-hover: rgba(255, 255, 255, 0.1);
   --ag-sheet: rgba(20, 18, 30, 0.66);
+  /* Left and right margin shared by the top bar and the track card. */
+  --ag-gutter: clamp(20px, 4vw, 56px);
   /* Accents follow the album art (set on .now-playing at runtime). */
   --ag-accent: #ffd9e8;
   --ag-accent-2: #8e9bff;

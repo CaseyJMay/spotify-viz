@@ -22,7 +22,8 @@ const Switch: React.FC<{
   checked: boolean;
   onChange: (next: boolean) => void;
 }> = ({ label, hint, checked, onChange }) => (
-  <div className="sheet-row">
+  // The whole row toggles, not just the small switch.
+  <div className="sheet-row" onClick={() => onChange(!checked)}>
     <div className="sheet-row__text">
       <span className="sheet-row__label">{label}</span>
       {hint && <span className="sheet-row__hint">{hint}</span>}
@@ -33,7 +34,10 @@ const Switch: React.FC<{
       aria-checked={checked}
       aria-label={label}
       className={"sheet-switch ag-focus" + (checked ? " sheet-switch--on" : "")}
-      onClick={() => onChange(!checked)}
+      onClick={(event) => {
+        event.stopPropagation();
+        onChange(!checked);
+      }}
     >
       <span className="sheet-switch__knob" />
     </button>
@@ -51,7 +55,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   const bridge = getBridge();
   const sheetRef = useRef<HTMLElement>(null);
   const [prefs, setPrefs] = useState<DesktopPrefs | null>(null);
-  const [diagnostics, setDiagnostics] = useState("Copy diagnostics");
+  const [diagnostics, setDiagnostics] = useState("Copy diagnostic report");
   const [captures, setCaptures] = useState("Download screen captures");
 
   // Load desktop preferences each time the sheet opens (the menu bar can change them too).
@@ -114,6 +118,8 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           </button>
         </div>
 
+        {/* Only the body scrolls, so the title and close button stay put. */}
+        <div className="sheet__body">
         <section className="sheet__section">
           <h3>Visual</h3>
           <div className="sheet-styles">
@@ -217,12 +223,14 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             <h3>App</h3>
             <Switch
               label="Open when music starts"
+              hint="Comes forward when Spotify starts playing"
               checked={prefs.openWhenMusicStarts}
               onChange={(openWhenMusicStarts) => setPref({ openWhenMusicStarts })}
             />
             {prefs.openAtLogin !== null && (
               <Switch
                 label="Open at login"
+                hint="Waits quietly until music plays"
                 checked={prefs.openAtLogin}
                 onChange={(openAtLogin) => setPref({ openAtLogin })}
               />
@@ -236,8 +244,8 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             className="sheet-quiet ag-focus"
             onClick={() =>
               copyDiagnosticReport()
-                .then(() => flash(setDiagnostics, "Copied", "Copy diagnostics"))
-                .catch(() => flash(setDiagnostics, "Couldn't copy", "Copy diagnostics"))
+                .then(() => flash(setDiagnostics, "Copied", "Copy diagnostic report"))
+                .catch(() => flash(setDiagnostics, "Couldn't copy", "Copy diagnostic report"))
             }
           >
             {diagnostics}
@@ -255,6 +263,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             </button>
           )}
         </footer>
+        </div>
       </aside>
     </div>
   );

@@ -51,7 +51,7 @@ const DesktopPermission: React.FC<{ error: string | null; onRetry: () => void }>
                 : error ?? (mac ? "VizJam needs permission to hear your Mac’s audio." : "VizJam couldn’t hear your computer’s audio.")}
             </small>
           </span>
-          <span className="onboarding__step-status" role="status">Waiting</span>
+          <span className="onboarding__step-status" role="status">Off</span>
         </li>
       </ol>
       <div className="onboarding__actions">
@@ -61,7 +61,7 @@ const DesktopPermission: React.FC<{ error: string | null; onRetry: () => void }>
               Open System Settings
             </button>
             <button className="onboarding__button onboarding__button--quiet" onClick={() => bridge?.relaunch()}>
-              I’ve turned it on
+              Reopen VizJam
             </button>
           </>
         ) : (

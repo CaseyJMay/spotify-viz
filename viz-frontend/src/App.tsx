@@ -21,6 +21,7 @@ import { hideRecord, renderRecord } from "./canvas/vinyl";
 import { DEFAULT_VISUALIZER, VISUALIZERS } from "./visualizers";
 import { DEFAULT_BACKGROUND, BACKGROUNDS } from "./backgrounds";
 import { recordDiagnostic } from "./diagnostics";
+import { onVisibilityChange, windowHidden } from "./native/visibility";
 
 const CONFIG_KEY = "vizjam-config";
 
@@ -268,7 +269,7 @@ const App: React.FC = () => {
       if (!running) return;
       const frameDelta = lastFrameAt > 0 ? now - lastFrameAt : 0;
       lastFrameAt = now;
-      if (frameDelta > 250 && !document.hidden && now - lastStallLoggedAt > 5000) {
+      if (frameDelta > 250 && !windowHidden() && now - lastStallLoggedAt > 5000) {
         recordDiagnostic("frame-stall", { milliseconds: Math.round(frameDelta) });
         lastStallLoggedAt = now;
       }
@@ -359,12 +360,15 @@ const App: React.FC = () => {
         framesSinceHeartbeat = 0;
       }
 
-      animationFrameId = requestAnimationFrame(animFrame);
+      if (!windowHidden()) animationFrameId = requestAnimationFrame(animFrame);
     };
 
+    // Nobody can see a hidden window (closed to the menu bar, minimised), so
+    // stop drawing until it's shown again.
     const handleVisibilityChange = () => {
-      recordDiagnostic("visibility-change", { state: document.visibilityState });
-      if (document.hidden) {
+      const hidden = windowHidden();
+      recordDiagnostic("visibility-change", { state: hidden ? "hidden" : "visible" });
+      if (hidden) {
         cancelAnimationFrame(animationFrameId);
       } else {
         lastFrameAt = 0;
@@ -377,7 +381,7 @@ const App: React.FC = () => {
 
     const watchdogId = window.setInterval(() => {
       const now = performance.now();
-      if (!document.hidden && lastFrameAt > 0 && now - lastFrameAt > 1000) {
+      if (!windowHidden() && lastFrameAt > 0 && now - lastFrameAt > 1000) {
         recordDiagnostic("animation-watchdog-stall", {
           millisecondsSinceFrame: Math.round(now - lastFrameAt),
         });
@@ -385,15 +389,15 @@ const App: React.FC = () => {
     }, 5000);
 
     window.addEventListener("resize", resizeCanvas);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    const stopWatchingVisibility = onVisibilityChange(handleVisibilityChange);
     resizeCanvas();
     recordDiagnostic("animation-start");
-    animationFrameId = requestAnimationFrame(animFrame);
+    if (!windowHidden()) animationFrameId = requestAnimationFrame(animFrame);
 
     return () => {
       running = false;
       window.removeEventListener("resize", resizeCanvas);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      stopWatchingVisibility();
       cancelAnimationFrame(animationFrameId);
       window.clearInterval(watchdogId);
       recordDiagnostic("animation-stop");

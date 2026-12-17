@@ -42,8 +42,10 @@
 .onboarding__step-icon svg { width: 16px; height: 16px; }
 .onboarding__step-text { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; font-size: 15px; }
 .onboarding__step-text small { color: var(--ag-ink-3); font-size: 13px; font-weight: 300; line-height: 1.4; }
-.onboarding__step-status { flex: none; color: var(--ag-accent); font-size: 12px; }
-.onboarding__step--current { border-radius: 13px; background: rgba(255, 255, 255, 0.05); }
+/* The permission's state: a dim dot and "Off" until macOS allows it. */
+.onboarding__step-status { flex: none; display: inline-flex; align-items: center; gap: 7px; color: var(--ag-ink-3); font-size: 12px; }
+.onboarding__step-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ag-ink-4); }
+.onboarding__step--current { border-radius: 13px; }
 
 /* Buttons */
 .onboarding__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
@@ -69,8 +71,8 @@
 .onboarding__button:active:not(:disabled) { transform: scale(0.98); }
 .onboarding__button:focus-visible { outline: 2px solid var(--ag-ink); outline-offset: 4px; }
 .onboarding__button:disabled { cursor: wait; opacity: 0.85; }
-.onboarding__button--quiet { color: var(--ag-ink-2); background: transparent; box-shadow: none; }
-.onboarding__button--quiet:hover:not(:disabled) { color: var(--ag-ink); background: var(--ag-glass); box-shadow: none; }
+.onboarding__button--quiet { color: var(--ag-ink-2); background: transparent; box-shadow: inset 0 0 0 1px var(--ag-line); }
+.onboarding__button--quiet:hover:not(:disabled) { color: var(--ag-ink); background: var(--ag-glass); box-shadow: inset 0 0 0 1px var(--ag-line-strong); }
 
 .onboarding__loader { width: 14px; height: 14px; border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: onboarding-spin 800ms linear infinite; }
 .onboarding__status { display: inline-flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--ag-ink-3); font-size: 13px; }

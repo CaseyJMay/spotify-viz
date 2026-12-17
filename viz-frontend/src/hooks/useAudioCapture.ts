@@ -6,6 +6,7 @@ import { feedMusic, resetMusic } from "../audio/live";
 import { recordDiagnostic } from "../diagnostics";
 import { desktopPlatform, getBridge, isDesktopApp } from "../native/bridge";
 import { openLinuxSystemAudio } from "../native/linuxAudio";
+import { companionShowing, onVisibilityChange, windowHidden } from "../native/visibility";
 
 export type CaptureStatus =
   | "idle"
@@ -86,7 +87,7 @@ export function useAudioCapture(capturePcm = false) {
     cancelAnimationFrame(rafRef.current);
     window.clearTimeout(timerRef.current);
     if (visibilityRef.current) {
-      document.removeEventListener("visibilitychange", visibilityRef.current);
+      visibilityRef.current();
       visibilityRef.current = null;
     }
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -254,25 +255,24 @@ export function useAudioCapture(capturePcm = false) {
         }
         scheduleTick();
       };
-      // A hidden window gets no animation frames, but a companion screen may
-      // still be showing the visuals, so keep analysing on a timer.
+      // Analyse every frame while the window is showing. When it's hidden, a
+      // companion screen (the Car Thing) may still be showing the visuals, so
+      // keep analysing on a timer; with nobody watching, pause entirely.
       const scheduleTick = () => {
-        if (document.hidden) {
-          timerRef.current = window.setTimeout(tick, 33);
-        } else {
+        if (!windowHidden()) {
           rafRef.current = requestAnimationFrame(tick);
+        } else if (companionShowing()) {
+          timerRef.current = window.setTimeout(tick, 33);
         }
       };
       scheduleTick();
-      // A frame requested just before the window hid never arrives: restart
-      // the loop on the right scheduler whenever visibility changes.
-      if (visibilityRef.current) document.removeEventListener("visibilitychange", visibilityRef.current);
-      visibilityRef.current = () => {
+      // Restart the loop on the right scheduler whenever that changes.
+      if (visibilityRef.current) visibilityRef.current();
+      visibilityRef.current = onVisibilityChange(() => {
         cancelAnimationFrame(rafRef.current);
         window.clearTimeout(timerRef.current);
         scheduleTick();
-      };
-      document.addEventListener("visibilitychange", visibilityRef.current);
+      });
     } catch (e) {
       // The picker being dismissed is not an error worth surfacing. (The
       // desktop app has no picker, so there it means a missing permission.)

@@ -119,6 +119,26 @@ const chromaticAtmosphere: Background = {
   },
 };
 
+// The album background's artwork, blurred once per cover into a small image.
+// Re-blurring the full-screen art every frame was the most expensive thing any
+// background did; scaled up, the small blurred copy looks the same.
+const BLURRED_ART_SIZE = 160;
+let blurredArt: { image: HTMLImageElement; canvas: HTMLCanvasElement } | null = null;
+
+function blurredArtwork(image: HTMLImageElement): HTMLCanvasElement {
+  if (blurredArt?.image === image) return blurredArt.canvas;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = BLURRED_ART_SIZE;
+  const ctx = canvas.getContext("2d")!;
+  // About 60px of blur once drawn full screen.
+  ctx.filter = "blur(7px) saturate(1.5) brightness(0.85)";
+  // Overdraw the edges so the blur doesn't fade them to transparent.
+  const margin = BLURRED_ART_SIZE * 0.12;
+  ctx.drawImage(image, -margin, -margin, BLURRED_ART_SIZE + margin * 2, BLURRED_ART_SIZE + margin * 2);
+  blurredArt = { image, canvas };
+  return canvas;
+}
+
 const albumDreamscape: Background = {
   name: "Album Dreamscape",
   description: "Blurred album artwork drifts and refracts behind the visualizer",
@@ -143,10 +163,10 @@ const albumDreamscape: Background = {
       ctx.save();
       ctx.translate(canvas.width / 2 + driftX, canvas.height / 2 + driftY);
       ctx.rotate(Math.sin(sceneTime * 0.08) * 0.025 + scene.flowAngle * 0.018);
-      ctx.globalAlpha = 0.5 + scene.accentStrength * 0.12 + energy.mids * 0.08;
+      ctx.globalAlpha = 0.5 + scene.accentStrength * 0.12 + energy.mids * 0.08 + energy.highs * 0.04;
       ctx.globalCompositeOperation = "screen";
-      ctx.filter = `blur(${54 + scene.texture * 8 + energy.highs * 8}px) saturate(1.5) brightness(0.85)`;
-      ctx.drawImage(albumImage, -width / 2, -height / 2, width, height);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(blurredArtwork(albumImage), -width / 2, -height / 2, width, height);
       ctx.restore();
     }
 
@@ -358,11 +378,12 @@ const nebula: Background = {
       const angle = time * (0.006 + i * 0.003) * (i % 2 ? -1 : 1) + i * 2.1;
       const x = canvas.width * (0.5 + Math.sin(time * 0.013 + i * 2) * 0.12);
       const y = canvas.height * (0.5 + Math.cos(time * 0.011 + i * 1.3) * 0.1);
+      ctx.save();
       ctx.globalAlpha = (0.62 - i * 0.12) * (0.78 + energy.bass * 0.4);
       ctx.translate(x, y);
       ctx.rotate(angle);
       ctx.drawImage(layer, -scale / 2, -scale / 2, scale, scale);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.restore();
     });
     ctx.globalAlpha = 1;
 

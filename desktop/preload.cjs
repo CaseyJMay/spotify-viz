@@ -41,6 +41,14 @@ contextBridge.exposeInMainWorld("vizjam", {
     ipcRenderer.on("audio-source", handler);
     return () => ipcRenderer.removeListener("audio-source", handler);
   },
+  // The window was shown, hidden (closed to the menu bar) or minimised. The
+  // window is never throttled, so the page can't tell on its own.
+  onWindowVisible(callback) {
+    const handler = (_event, visible) => callback(visible);
+    ipcRenderer.on("window:visible", handler);
+    ipcRenderer.invoke("window:visible").then(callback);
+    return () => ipcRenderer.removeListener("window:visible", handler);
+  },
   // Companion screens (the Car Thing): publish beat data while one is connected.
   link: {
     onActive(callback) {

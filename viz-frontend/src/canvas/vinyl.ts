@@ -1,4 +1,5 @@
 import { ALBUM_RADIUS } from "../constants";
+import { sceneScale } from "./sceneScale";
 import type { MusicState } from "../audio/engine";
 import { Song } from "../types";
 
@@ -196,6 +197,10 @@ export function renderRecord(canvas: HTMLCanvasElement, params: RecordParams): v
   const cssSize = Math.ceil(ALBUM_RADIUS * 1.04 * MARGIN * 2);
   const px = Math.ceil(cssSize * dpr);
   if (canvas.style.display !== "block") canvas.style.display = "block";
+  // Shrink with the rest of the scene in a small window.
+  const shrink = sceneScale();
+  const transform = shrink < 1 ? `scale(${shrink.toFixed(4)})` : "";
+  if (canvas.style.transform !== transform) canvas.style.transform = transform;
   if (canvas.width !== px) {
     canvas.width = canvas.height = px;
     canvas.style.width = canvas.style.height = cssSize + "px";

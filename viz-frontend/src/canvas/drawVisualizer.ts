@@ -4,6 +4,7 @@ import { colorWithAlpha, glowColor } from "../visualizers/visualizerUtils";
 import { getVisualizer, DEFAULT_VISUALIZER } from "../visualizers";
 import { getBackground, DEFAULT_BACKGROUND } from "../backgrounds";
 import type { MusicState } from "../audio/engine";
+import { sceneScale } from "./sceneScale";
 
 interface DrawVisualizerParams {
   ctx: CanvasRenderingContext2D;
@@ -21,7 +22,7 @@ interface DrawVisualizerParams {
 
 export function drawVisualizer({
   ctx,
-  canvas,
+  canvas: screen,
   music,
   song,
   config,
@@ -43,7 +44,14 @@ export function drawVisualizer({
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 0;
   ctx.setLineDash([]);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, screen.width, screen.height);
+
+  // In a small window, draw the whole scene at its designed size and shrink
+  // it to fit: the visuals see a larger canvas, scaled down.
+  const scale = sceneScale(screen.width, screen.height);
+  const canvas =
+    scale < 1 ? ({ width: screen.width / scale, height: screen.height / scale } as HTMLCanvasElement) : screen;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
   const centerX = canvas.width / 2;
   const centerY = canvas.height / 2;
