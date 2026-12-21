@@ -112,3 +112,36 @@
 /* Color wave's look: nested under its switch, a size down. */
 .sheet-segments--inset { margin: -2px 0 10px; padding: 3px; }
 .sheet-segments--inset .sheet-segment { min-height: 32px; font-size: 12px; }
+
+/* Other screens: the address to type into the TV, large enough to read across a desk. */
+.sheet-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 4px;
+  padding: 14px 16px 13px;
+  border-radius: 14px;
+  background: var(--ag-glass);
+}
+.sheet-screen__lead { font-size: 12px; color: var(--ag-ink-3); }
+.sheet-screen__address {
+  font-family: var(--ag-serif);
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  color: var(--ag-ink);
+  user-select: text;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-screen__status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ag-ink-3); }
+.sheet-screen__status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ag-ink-3);
+  opacity: 0.6;
+}
+.sheet-screen__status--live { color: var(--ag-ink-2); }
+.sheet-screen__status--live::before { background: var(--ag-accent); opacity: 1; box-shadow: 0 0 10px var(--ag-accent); }
+.sheet-screen__note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ag-ink-3); }

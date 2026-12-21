@@ -76,49 +76,6 @@ function hash(value: number): number {
   return x - Math.floor(x);
 }
 
-const chromaticAtmosphere: Background = {
-  name: "Chromatic Atmosphere",
-  description: "Layered album-color clouds that breathe behind the visualizer",
-  draw: (params) => {
-    paintTransitionBase(params, 0.16);
-    const { ctx, canvas, music, song, gradientColors } = params;
-    const scene = getMusicalScene(song, music);
-    const { energy } = scene;
-    const size = Math.max(canvas.width, canvas.height);
-    const sceneTime = scene.phase;
-    const breath = 0.5 + Math.sin(sceneTime * 0.72) * 0.5;
-
-    // Slow nebulae of album colour, mixed as light: where two overlap they
-    // glow brighter, and each swells a little with the bass.
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    for (let index = 0; index < 4; index += 1) {
-      const speed = 0.07 + index * 0.016;
-      const x = canvas.width * (0.5 + Math.sin(sceneTime * speed + index * 1.9) * 0.34);
-      const y = canvas.height * (0.5 + Math.cos(sceneTime * speed * 1.27 + index * 2.4) * 0.3);
-      const radius = size * (0.26 + index * 0.05) * scene.depth * (1 + breath * 0.06 + energy.bass * 0.1);
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      glow.addColorStop(0, withAlpha(colorAt(gradientColors, index), 0.34 + breath * 0.06 + energy.mids * 0.1));
-      glow.addColorStop(0.35, withAlpha(colorAt(gradientColors, index), 0.16 + energy.bass * 0.06));
-      glow.addColorStop(0.7, withAlpha(colorAt(gradientColors, index + 1), 0.05 + energy.highs * 0.03));
-      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
-
-    const accentX = canvas.width * (0.5 + Math.cos(scene.flowAngle) * 0.48);
-    const accentY = canvas.height * (0.5 + Math.sin(scene.flowAngle) * 0.42);
-    const accentRadius = size * 0.42 * scene.depth;
-    const accent = ctx.createRadialGradient(accentX, accentY, 0, accentX, accentY, accentRadius);
-    accent.addColorStop(0, withAlpha(colorAt(gradientColors, scene.accentIndex), scene.accentStrength * 0.45));
-    accent.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.restore();
-    paintVignette(ctx, canvas, 0.5);
-  },
-};
-
 // The album background's artwork, blurred once per cover into a small image.
 // Re-blurring the full-screen art every frame was the most expensive thing any
 // background did; scaled up, the small blurred copy looks the same.
@@ -240,65 +197,12 @@ const liquidLight: Background = {
   },
 };
 
-const deepSpace: Background = {
-  name: "Deep Space",
-  description: "A multi-depth star field drifts through subdued album-color nebulae",
-  draw: (params) => {
-    paintTransitionBase(params, 0.3);
-    const { ctx, canvas, music, song, gradientColors } = params;
-    const scene = getMusicalScene(song, music);
-    const { energy } = scene;
-    const now = performance.now();
-    const sceneTime = scene.phase;
-    const size = Math.max(canvas.width, canvas.height);
-
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    for (let cloud = 0; cloud < 3; cloud += 1) {
-      const x = canvas.width * (0.18 + cloud * 0.32 + Math.sin(sceneTime * 0.045 + cloud) * 0.08);
-      const y = canvas.height * (0.28 + hash(cloud + 4) * 0.45);
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, size * 0.38 * scene.depth);
-      const colorIndex = cloud === 2 ? scene.accentIndex : cloud;
-      const accentLift = cloud === 2 ? scene.accentStrength * 0.18 : 0;
-      glow.addColorStop(0, withAlpha(colorAt(gradientColors, colorIndex), 0.15 + accentLift));
-      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
-    ctx.globalCompositeOperation = "source-over";
-
-    const travel = advanceMotion("deepSpaceTravel", now, 9.5 * scene.motionRate * scene.depth + energy.bass * 9);
-    const travelAngle = scene.flowAngle * 0.55;
-    const travelX = Math.cos(travelAngle) * scene.direction;
-    const travelY = Math.sin(travelAngle);
-    const streakStrength = clamp((energy.bass - 0.2) * 0.8);
-    for (let index = 0; index < 150; index += 1) {
-      const depth = 0.3 + hash(index + 31) * 0.7;
-      const parallax = 0.14 + depth * depth * 1.22;
-      const x = wrap(hash(index) * canvas.width + travel * parallax * travelX, canvas.width);
-      const y = wrap(hash(index + 13) * canvas.height + travel * parallax * travelY + Math.sin(sceneTime * (0.025 + depth * 0.035) + index) * (3 + depth * 9), canvas.height);
-      const radius = (0.45 + depth * 1.35) * scene.texture + energy.highs * depth * 0.65;
-      ctx.fillStyle = withAlpha(colorAt(gradientColors, index), 0.2 + depth * 0.46 + energy.highs * 0.05);
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fill();
-      if (streakStrength > 0.01 && depth > 0.72) {
-        ctx.strokeStyle = withAlpha(colorAt(gradientColors, index), streakStrength * 0.16);
-        ctx.lineWidth = radius;
-        ctx.beginPath();
-        ctx.moveTo(x - streakStrength * 18 * depth * travelX, y - streakStrength * 18 * depth * travelY);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-    paintVignette(ctx, canvas, 0.68);
-  },
-};
-
-// ---- Nebula: Deep space's cousin. Soft clouds of gas in the album's colours
-// drift and turn very slowly over a fine star field; the gas brightens and
-// swells a little with the bass, and the stars twinkle with the treble.
+// ---- Nebula: soft clouds of gas in the album's colours drift and turn very
+// slowly while a fine star field travels past at several depths. The gas
+// breathes and brightens with the bass, a glow in the section's accent colour
+// drifts through it, the stars twinkle with the treble, and on heavy bass the
+// nearest stars stretch into short streaks. (It absorbed the old Deep space
+// and Album glow atmospheres, which were near copies of it.)
 
 const nebulaCache = { key: "", layers: [] as HTMLCanvasElement[] };
 
@@ -355,14 +259,16 @@ function buildNebulaLayer(color: string, seed: number, size = 200): HTMLCanvasEl
 
 const nebula: Background = {
   name: "Nebula",
-  description: "Slow clouds of gas in the album's colours, over a fine star field",
+  description: "Slow clouds of gas in the album's colours, with stars drifting past",
   draw: (params) => {
     paintTransitionBase(params, 0.1);
     const { ctx, canvas, music, song, gradientColors } = params;
     const scene = getMusicalScene(song, music);
     const { energy } = scene;
-    const time = performance.now() / 1000;
+    const now = performance.now();
+    const time = now / 1000;
     const size = Math.max(canvas.width, canvas.height);
+    const breath = 0.5 + Math.sin(scene.phase * 0.72) * 0.5;
 
     const key = gradientColors.slice(0, 3).join("|");
     if (key !== nebulaCache.key) {
@@ -374,7 +280,7 @@ const nebula: Background = {
     ctx.globalCompositeOperation = "screen";
     ctx.imageSmoothingEnabled = true;
     nebulaCache.layers.forEach((layer, i) => {
-      const scale = size * (1.25 + i * 0.22) * (1 + energy.bass * 0.035);
+      const scale = size * (1.25 + i * 0.22) * (1 + breath * 0.025 + energy.bass * 0.035);
       const angle = time * (0.006 + i * 0.003) * (i % 2 ? -1 : 1) + i * 2.1;
       const x = canvas.width * (0.5 + Math.sin(time * 0.013 + i * 2) * 0.12);
       const y = canvas.height * (0.5 + Math.cos(time * 0.011 + i * 1.3) * 0.1);
@@ -387,11 +293,27 @@ const nebula: Background = {
     });
     ctx.globalAlpha = 1;
 
-    // Stars: fine and many, a few bright ones with a soft glow.
+    // A glow in the section's accent colour, drifting with the music's flow.
+    const accentX = canvas.width * (0.5 + Math.cos(scene.flowAngle) * 0.42);
+    const accentY = canvas.height * (0.5 + Math.sin(scene.flowAngle) * 0.36);
+    const accent = ctx.createRadialGradient(accentX, accentY, 0, accentX, accentY, size * 0.4 * scene.depth);
+    accent.addColorStop(0, withAlpha(colorAt(gradientColors, scene.accentIndex), scene.accentStrength * 0.3));
+    accent.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Stars: fine and many, at different depths, drifting past (the near ones
+    // faster); a few bright ones with a soft glow.
+    const travel = advanceMotion("nebulaTravel", now, 7 * scene.motionRate * scene.depth + energy.bass * 7);
+    const travelAngle = scene.flowAngle * 0.55;
+    const travelX = Math.cos(travelAngle) * scene.direction;
+    const travelY = Math.sin(travelAngle);
+    const streak = clamp((energy.bass - 0.3) * 0.7);
     for (let index = 0; index < 220; index += 1) {
       const depth = hash(index + 71);
-      const x = hash(index * 3.1) * canvas.width + Math.sin(time * 0.01 + index) * 2;
-      const y = hash(index * 7.7 + 2) * canvas.height;
+      const parallax = 0.1 + depth * depth * 1.1;
+      const x = wrap(hash(index * 3.1) * canvas.width + travel * parallax * travelX, canvas.width);
+      const y = wrap(hash(index * 7.7 + 2) * canvas.height + travel * parallax * travelY, canvas.height);
       const twinkle = 0.65 + 0.35 * Math.sin(time * (0.6 + depth * 1.8) + index * 4.1);
       const bright = depth > 0.94;
       const radius = bright ? 1.3 : 0.35 + depth * 0.7;
@@ -407,6 +329,14 @@ const nebula: Background = {
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
+      if (streak > 0.01 && depth > 0.8) {
+        ctx.strokeStyle = `rgba(255, 252, 245, ${streak * alpha * 0.35})`;
+        ctx.lineWidth = radius;
+        ctx.beginPath();
+        ctx.moveTo(x - streak * 16 * depth * travelX, y - streak * 16 * depth * travelY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      }
     }
     ctx.restore();
     paintVignette(ctx, canvas, 0.62);
@@ -525,15 +455,19 @@ const spotlight: Background = {
 };
 
 export const BACKGROUNDS: Record<string, Background> = {
-  chromaticAtmosphere,
-  albumDreamscape,
-  liquidLight,
-  deepSpace,
   nebula,
   spotlight,
+  albumDreamscape,
+  liquidLight,
 };
 
-export const DEFAULT_BACKGROUND = "deepSpace";
+export const DEFAULT_BACKGROUND = "nebula";
+
+/** Atmospheres that were merged into another; old settings move to it. */
+export const RETIRED_BACKGROUNDS: Record<string, string> = {
+  deepSpace: "nebula",
+  chromaticAtmosphere: "nebula",
+};
 
 export function getBackground(id: string): Background {
   return BACKGROUNDS[id] || BACKGROUNDS[DEFAULT_BACKGROUND];

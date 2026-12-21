@@ -114,7 +114,11 @@ export const radialBarsVisualizer: Visualizer = {
     ctx.lineCap = "butt";
 
     // Soft bloom behind the bars, in a sweep of the album's colours.
-    const sweepGradient = ctx.createConicGradient(rotation, centerX, centerY);
+    // Older browsers (TVs) have no conic gradients; a straight blend reads the same.
+    const sweepGradient =
+      typeof ctx.createConicGradient === "function"
+        ? ctx.createConicGradient(rotation, centerX, centerY)
+        : ctx.createLinearGradient(centerX - inner * 2, centerY, centerX + inner * 2, centerY);
     sweepGradient.addColorStop(0, a);
     sweepGradient.addColorStop(0.5, b);
     sweepGradient.addColorStop(1, a);

@@ -34,6 +34,8 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const spotify = require("./spotify.cjs");
 const { createLink } = require("./link.cjs");
+const { createScreenServer } = require("./screen.cjs");
+const { createTvs } = require("./tv.cjs");
 const updates = require("./updates.cjs");
 
 const IS_MAC = process.platform === "darwin";
@@ -78,11 +80,22 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// One VizJam at a time. A second launch tells the running copy its version and
+// where it lives: if it's newer (a fresh install while the old copy sat in the
+// tray), the old copy restarts as the new one instead of just showing itself.
+const launchedFrom = process.env.APPIMAGE || process.execPath;
+if (!app.requestSingleInstanceLock({ version: app.getVersion(), exec: launchedFrom })) app.quit();
+
+function isNewerVersion(candidate, current) {
+  const parts = (v) => String(v).split("-")[0].split(".").map((n) => parseInt(n, 10) || 0);
+  const [a, b] = [parts(candidate), parts(current)];
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  return false;
+}
 
 // ---------- settings ----------
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-const defaults = { openWhenMusicStarts: true, bounds: null, skippedVersion: null };
+const defaults = { openWhenMusicStarts: true, bounds: null, skippedVersion: null, screenSharing: false, tvs: {} };
 let settings = { ...defaults };
 function loadSettings() {
   try {
@@ -315,6 +328,7 @@ async function poll() {
 
   if (win && !win.isDestroyed()) win.webContents.send("track", track);
   link?.track(track);
+  screenShare?.track(track);
   if (startedPlaying && settings.openWhenMusicStarts && (!win || !win.isVisible())) {
     showWindow();
   }
@@ -338,6 +352,68 @@ ipcMain.handle("window:visible", () => windowVisible());
 let link = null;
 ipcMain.on("link:frame", (_event, frame) => link?.frame(frame));
 ipcMain.handle("link:active", () => Boolean(link?.active));
+
+// ---------- watch on another screen (a TV, a tablet) ----------
+// Off until turned on in Settings. The page publishes its analysis only while
+// another screen is watching.
+let screenShare = null;
+let screenError = null;
+function screenStatus() {
+  return { ...(screenShare ? screenShare.status() : { on: false, addresses: [], viewers: 0 }), error: screenError };
+}
+function sendScreenStatus() {
+  if (win && !win.isDestroyed()) win.webContents.send("screen:status", screenStatus());
+}
+async function setScreenSharing(on) {
+  screenError = null;
+  if (!screenShare) return screenStatus();
+  if (on) {
+    try {
+      await screenShare.start();
+    } catch (err) {
+      screenError = err.code === "EADDRINUSE" ? "busy" : "unavailable";
+      console.error("[screen] could not start:", err.message || err);
+    }
+  } else {
+    screenShare.stop();
+  }
+  sendScreenStatus();
+  return screenStatus();
+}
+ipcMain.on("screen:feed", (_event, batch) => screenShare?.feed(batch));
+ipcMain.on("screen:look", (_event, look) => screenShare?.look(look));
+ipcMain.handle("screen:status", () => screenStatus());
+ipcMain.handle("screen:set", async (_event, on) => {
+  settings.screenSharing = Boolean(on);
+  saveSettings();
+  return setScreenSharing(Boolean(on));
+});
+
+// ---------- one-click TVs (LG webOS) ----------
+// "Show" pairs once, then opens the screen page in the TV's browser. The
+// server comes on for it even when the Settings switch is off, and goes off
+// again a couple of minutes after the last screen leaves.
+let tvs = null;
+let idleStop = null;
+function sendTvs() {
+  if (win && !win.isDestroyed() && tvs) win.webContents.send("tv:changed", tvs.list());
+}
+function stopServerWhenIdle(viewers) {
+  clearTimeout(idleStop);
+  if (viewers > 0 || settings.screenSharing || !screenShare?.status().on) return;
+  idleStop = setTimeout(() => {
+    const busy = tvs?.list().some((tv) => tv.state === "opening" || tv.state === "pairing");
+    if (!settings.screenSharing && !busy && screenShare && screenShare.status().viewers === 0) setScreenSharing(false);
+  }, 2 * 60 * 1000);
+}
+ipcMain.handle("tv:list", () => {
+  if (tvs && Date.now() - tvs.searchedAt > 15000) tvs.refresh();
+  return tvs ? tvs.list() : [];
+});
+ipcMain.handle("tv:refresh", () => (tvs ? tvs.refresh() : []));
+ipcMain.handle("tv:show", (_event, id) => tvs?.show(String(id)));
+ipcMain.handle("tv:stop", (_event, id) => tvs?.stop(String(id)));
+ipcMain.handle("tv:forget", (_event, id) => tvs?.forget(String(id)));
 
 // ---------- Linux audio output changes ----------
 function watchAudioOutput() {
@@ -648,11 +724,23 @@ function createTray() {
 }
 
 // ---------- app lifecycle ----------
-app.on("second-instance", () => showWindow());
+app.on("second-instance", (_event, _argv, _cwd, data) => {
+  const exec = typeof data?.exec === "string" ? data.exec : null;
+  if (app.isPackaged && exec && fs.existsSync(exec) && isNewerVersion(data.version, app.getVersion())) {
+    console.log(`[vizjam] ${data.version} was opened while ${app.getVersion()} was running; switching to it`);
+    // Keep switches this copy was started with (e.g. --no-sandbox), but show the window.
+    const args = process.argv.slice(1).filter((arg) => arg.startsWith("--") && arg !== "--hidden");
+    app.relaunch({ execPath: exec, args });
+    app.quit();
+    return;
+  }
+  showWindow();
+});
 app.on("activate", () => showWindow()); // dock icon click
 app.on("before-quit", () => {
   quitting = true;
   link?.stop();
+  screenShare?.stop();
   if (IS_WIN) spotify.stopHelper?.();
 });
 
@@ -699,6 +787,37 @@ app.whenReady().then(() => {
     log: (line) => console.log(line),
   });
   link.start();
+  screenShare = createScreenServer({
+    webRoot: WEB_ROOT,
+    getTrack: () => lastTrack,
+    onViewersChange: (count) => {
+      if (win && !win.isDestroyed()) win.webContents.send("screen:watching", count > 0);
+      sendScreenStatus();
+      sendTvs();
+      stopServerWhenIdle(count);
+    },
+    log: (line) => console.log(line),
+  });
+  if (settings.screenSharing) setScreenSharing(true);
+  tvs = createTvs({
+    getPaired: () => settings.tvs || {},
+    savePaired: (paired) => {
+      settings.tvs = paired;
+      saveSettings();
+    },
+    ensureServer: async () => {
+      if (!screenShare.status().on) await setScreenSharing(true);
+      const status = screenShare.status();
+      if (!status.on) throw Object.assign(new Error("server didn't start"), { code: screenError || "unavailable" });
+      return status;
+    },
+    watchers: () => screenShare?.status().watchers ?? [],
+    dataDir: path.join(app.getPath("userData"), "tvs"),
+    onChange: sendTvs,
+    log: (line) => console.log(line),
+  });
+  // Look once at start, so the cast button knows whether there's a TV.
+  setTimeout(() => tvs.refresh(), 4000);
   poll();
   if (process.env.VIZJAM_SELFTEST) selfTest();
   if (app.isPackaged) {

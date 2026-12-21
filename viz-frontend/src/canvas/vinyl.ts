@@ -191,15 +191,16 @@ export function renderRecord(canvas: HTMLCanvasElement, params: RecordParams): v
   const dt = lastAt ? Math.min(100, now - lastAt) / 1000 : 0;
   lastAt = now;
 
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  // Shrink with the rest of the scene in a small window (and grow on a TV).
+  // Growing is drawn at the larger size, so the record stays sharp.
+  const shrink = sceneScale();
+  const dpr = Math.min(3, window.devicePixelRatio || 1) * Math.max(1, shrink);
   const breath = params.bassThump ? music.pulse.value : 0;
   const radius = ALBUM_RADIUS * (1 + 0.04 * breath);
   const cssSize = Math.ceil(ALBUM_RADIUS * 1.04 * MARGIN * 2);
   const px = Math.ceil(cssSize * dpr);
   if (canvas.style.display !== "block") canvas.style.display = "block";
-  // Shrink with the rest of the scene in a small window.
-  const shrink = sceneScale();
-  const transform = shrink < 1 ? `scale(${shrink.toFixed(4)})` : "";
+  const transform = shrink !== 1 ? `scale(${shrink.toFixed(4)})` : "";
   if (canvas.style.transform !== transform) canvas.style.transform = transform;
   if (canvas.width !== px) {
     canvas.width = canvas.height = px;
@@ -284,6 +285,9 @@ export function renderRecord(canvas: HTMLCanvasElement, params: RecordParams): v
   const sl = sheenLayer.getContext("2d")!;
   sl.globalCompositeOperation = "source-over";
   sl.clearRect(0, 0, px, px);
+  if (typeof sl.createConicGradient !== "function") {
+    drawSheenSlices(sl, c, px, light, accent);
+  } else {
   const sheen = sl.createConicGradient(light, c, c);
   const wedge = (at: number, peak: number) => {
     sheen.addColorStop(Math.max(0, at - 0.085), "rgba(255,255,255,0)");
@@ -306,6 +310,7 @@ export function renderRecord(canvas: HTMLCanvasElement, params: RecordParams): v
   broad.addColorStop(1, "rgba(255,255,255,0)");
   sl.fillStyle = broad;
   sl.fillRect(0, 0, px, px);
+  }
   // Keep the light only where there are grooves to catch it.
   sl.globalCompositeOperation = "destination-in";
   const maskScale = recordPx / (grooveMask!.width / 2);
@@ -351,6 +356,32 @@ export function renderRecord(canvas: HTMLCanvasElement, params: RecordParams): v
   ctx.beginPath();
   ctx.arc(c, c, pin, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/**
+ * The lamp's light for browsers without conic gradients (older TVs): the same
+ * two wedges and broad lift, drawn as fans of thin slices.
+ */
+function drawSheenSlices(sl: CanvasRenderingContext2D, c: number, px: number, light: number, accent: string): void {
+  const TURN = Math.PI * 2;
+  const fan = (at: number, halfWidth: number, colour: (strength: number) => string) => {
+    const slices = 14;
+    for (let i = 0; i < slices; i++) {
+      const from = at - halfWidth + (i / slices) * halfWidth * 2;
+      const to = from + (halfWidth * 2) / slices;
+      const strength = Math.pow(Math.max(0, 1 - Math.abs((from + to) / 2 - at) / halfWidth), 1.6);
+      if (strength <= 0.01) continue;
+      sl.fillStyle = colour(strength);
+      sl.beginPath();
+      sl.moveTo(c, c);
+      sl.arc(c, c, px, light + from * TURN, light + to * TURN);
+      sl.closePath();
+      sl.fill();
+    }
+  };
+  fan(0.09, 0.085, (k) => `rgba(240,242,250,${0.75 * k})`);
+  fan(0.59, 0.085, (k) => `rgba(240,242,250,${0.45 * k})`);
+  fan(0.1 - 0.5, 0.12, (k) => accentAlpha(accent, 0.12 * k));
 }
 
 function accentAlpha(color: string, alpha: number): string {

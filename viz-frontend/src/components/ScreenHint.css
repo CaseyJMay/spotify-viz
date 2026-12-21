@@ -1,0 +1,51 @@
+/* ---------- another screen (a TV) ---------- */
+html.screen-mode,
+html.screen-mode body { cursor: none; }
+
+/* Watched from across the room: the track card, toast and hint grow with the
+   screen, as if the page were a 1280x800 window enlarged to fill it. */
+html.screen-mode .now-playing {
+  inset: auto;
+  left: 0;
+  top: 0;
+  width: calc(100vw / var(--screen-scale, 1));
+  height: calc(100vh / var(--screen-scale, 1));
+  transform: scale(var(--screen-scale, 1));
+  transform-origin: 0 0;
+}
+
+.screen-hint {
+  position: fixed;
+  right: calc(var(--ag-gutter) * var(--screen-scale, 1));
+  bottom: calc(34px * var(--screen-scale, 1));
+  z-index: 1001;
+  display: flex;
+  gap: calc(22px * var(--screen-scale, 1));
+  color: var(--ag-ink-3);
+  font-family: var(--ag-sans);
+  font-size: calc(12px * var(--screen-scale, 1));
+  letter-spacing: 0.04em;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 700ms var(--ag-ease), transform 700ms var(--ag-ease);
+  pointer-events: none;
+}
+.screen-hint--visible { opacity: 1; transform: none; }
+.screen-hint span { display: flex; align-items: center; }
+.screen-hint kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.9em;
+  height: 1.9em;
+  margin-right: 0.35em;
+  padding: 0 0.4em;
+  box-sizing: border-box;
+  border: 1px solid var(--ag-line);
+  border-radius: 0.5em;
+  background: var(--ag-glass);
+  color: var(--ag-ink-2);
+  font: inherit;
+  font-size: 0.85em;
+}
+.screen-hint kbd + kbd { margin-left: -0.1em; }

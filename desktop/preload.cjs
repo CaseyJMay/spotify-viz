@@ -61,6 +61,56 @@ contextBridge.exposeInMainWorld("vizjam", {
       ipcRenderer.send("link:frame", frame);
     },
   },
+  // Watch on another screen (0.5.3+): the server for TVs and tablets on the
+  // home network, and the analysis it relays while one is watching.
+  screen: {
+    status() {
+      return ipcRenderer.invoke("screen:status");
+    },
+    setOn(on) {
+      return ipcRenderer.invoke("screen:set", on);
+    },
+    onStatus(callback) {
+      const handler = (_event, status) => callback(status);
+      ipcRenderer.on("screen:status", handler);
+      return () => ipcRenderer.removeListener("screen:status", handler);
+    },
+    onWatching(callback) {
+      const handler = (_event, watching) => callback(watching);
+      ipcRenderer.on("screen:watching", handler);
+      ipcRenderer.invoke("screen:status").then((status) => callback(status.viewers > 0));
+      return () => ipcRenderer.removeListener("screen:watching", handler);
+    },
+    publish(batch) {
+      ipcRenderer.send("screen:feed", batch);
+    },
+    setLook(look) {
+      ipcRenderer.send("screen:look", look);
+    },
+  },
+  // One-click TVs (0.5.3+): LG webOS TVs found on the network.
+  tv: {
+    list() {
+      return ipcRenderer.invoke("tv:list");
+    },
+    refresh() {
+      return ipcRenderer.invoke("tv:refresh");
+    },
+    show(id) {
+      return ipcRenderer.invoke("tv:show", id);
+    },
+    stop(id) {
+      return ipcRenderer.invoke("tv:stop", id);
+    },
+    forget(id) {
+      return ipcRenderer.invoke("tv:forget", id);
+    },
+    onChange(callback) {
+      const handler = (_event, tvs) => callback(tvs);
+      ipcRenderer.on("tv:changed", handler);
+      return () => ipcRenderer.removeListener("tv:changed", handler);
+    },
+  },
   onCommand(callback) {
     const handler = (_event, command) => callback(command);
     ipcRenderer.on("command", handler);

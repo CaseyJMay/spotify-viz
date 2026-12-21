@@ -12,7 +12,8 @@ type Listener = () => void;
 
 const listeners = new Set<Listener>();
 let windowVisible = true;
-let companionActive = false;
+let linkActive = false;
+let screenWatching = false;
 let started = false;
 
 function notify(): void {
@@ -30,8 +31,13 @@ function start(): void {
     notify();
   });
   bridge?.link?.onActive((active) => {
-    if (active === companionActive) return;
-    companionActive = active;
+    if (active === linkActive) return;
+    linkActive = active;
+    notify();
+  });
+  bridge?.screen?.onWatching((watching) => {
+    if (watching === screenWatching) return;
+    screenWatching = watching;
     notify();
   });
 }
@@ -42,10 +48,10 @@ export function windowHidden(): boolean {
   return document.hidden || !windowVisible;
 }
 
-/** A companion screen (the Car Thing) is showing the visuals. */
+/** A companion screen (the Car Thing, or a TV watching) is showing the visuals. */
 export function companionShowing(): boolean {
   start();
-  return companionActive;
+  return linkActive || screenWatching;
 }
 
 /** Calls back whenever either of the above changes. */

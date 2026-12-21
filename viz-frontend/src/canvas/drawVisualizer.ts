@@ -18,6 +18,8 @@ interface DrawVisualizerParams {
   albumImage: HTMLImageElement | null;
   ripples: Ripple[];
   menuVisible: boolean;
+  /** Canvas pixels per CSS pixel (below 1 when a slow TV draws at lower resolution). */
+  pixelScale?: number;
 }
 
 export function drawVisualizer({
@@ -32,6 +34,7 @@ export function drawVisualizer({
   albumImage,
   ripples,
   menuVisible,
+  pixelScale = 1,
 }: DrawVisualizerParams): void {
   const bands = music.bands as Bands;
   // Canvas state survives clearRect and animation frames. Reset it so an
@@ -48,9 +51,9 @@ export function drawVisualizer({
 
   // In a small window, draw the whole scene at its designed size and shrink
   // it to fit: the visuals see a larger canvas, scaled down.
-  const scale = sceneScale(screen.width, screen.height);
+  const scale = sceneScale(screen.width / pixelScale, screen.height / pixelScale) * pixelScale;
   const canvas =
-    scale < 1 ? ({ width: screen.width / scale, height: screen.height / scale } as HTMLCanvasElement) : screen;
+    scale !== 1 ? ({ width: screen.width / scale, height: screen.height / scale } as HTMLCanvasElement) : screen;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
   const centerX = canvas.width / 2;

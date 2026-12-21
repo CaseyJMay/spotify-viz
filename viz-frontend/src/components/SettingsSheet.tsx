@@ -3,7 +3,7 @@ import { Config } from "../types";
 import { DEFAULT_VISUALIZER, VISUALIZERS } from "../visualizers";
 import { BACKGROUNDS, DEFAULT_BACKGROUND } from "../backgrounds";
 import { copyDiagnosticReport, downloadDiagnosticCaptures } from "../diagnostics";
-import { getBridge, DesktopPrefs } from "../native/bridge";
+import { getBridge, DesktopPrefs, ScreenStatus } from "../native/bridge";
 import { ATMOSPHERE_LABELS, VISUAL_LABELS } from "./labels";
 import "./SettingsSheet.css";
 
@@ -57,6 +57,27 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   const [prefs, setPrefs] = useState<DesktopPrefs | null>(null);
   const [diagnostics, setDiagnostics] = useState("Copy diagnostic report");
   const [captures, setCaptures] = useState("Download screen captures");
+  const [screen, setScreen] = useState<ScreenStatus | null>(null);
+  const [screenBusy, setScreenBusy] = useState(false);
+
+  // Watch on another screen: current state, kept live while the sheet is open
+  // (a TV connecting or leaving updates the line under the address).
+  useEffect(() => {
+    if (!open || !bridge?.screen) return;
+    bridge.screen.status().then(setScreen).catch(() => {});
+    return bridge.screen.onStatus(setScreen);
+  }, [open, bridge]);
+
+  const setScreenOn = (on: boolean) => {
+    if (!bridge?.screen || screenBusy) return;
+    setScreenBusy(true);
+    setScreen((current) => (current ? { ...current, on } : current));
+    bridge.screen
+      .setOn(on)
+      .then(setScreen)
+      .catch(() => {})
+      .finally(() => setScreenBusy(false));
+  };
 
   // Load desktop preferences each time the sheet opens (the menu bar can change them too).
   useEffect(() => {
@@ -217,6 +238,39 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
             onChange={onToggleFunMode}
           />
         </section>
+
+        {screen && (
+          <section className="sheet__section sheet__section--rows sheet__section--divided">
+            <h3>Other screens</h3>
+            <Switch
+              label="Show on a TV or tablet"
+              hint="Any screen on your Wi-Fi with a web browser"
+              checked={screen.on}
+              onChange={setScreenOn}
+            />
+            {screen.on && screen.addresses[0] && (
+              <div className="sheet-screen">
+                <span className="sheet-screen__lead">In the TV's web browser, go to</span>
+                <span className="sheet-screen__address">{screen.addresses[0]}</span>
+                <span className={"sheet-screen__status" + (screen.viewers > 0 ? " sheet-screen__status--live" : "")}>
+                  {screen.viewers > 0
+                    ? `Showing on ${screen.viewers} ${screen.viewers === 1 ? "screen" : "screens"}`
+                    : "Waiting for a screen to connect"}
+                </span>
+              </div>
+            )}
+            {screen.on && !screen.addresses[0] && (
+              <p className="sheet-screen__note">Connect this computer to Wi-Fi to share it.</p>
+            )}
+            {screen.error && (
+              <p className="sheet-screen__note">
+                {screen.error === "busy"
+                  ? "Another app is using VizJam's network port. Quit it and try again."
+                  : "Couldn't share on the network. Try turning it off and on."}
+              </p>
+            )}
+          </section>
+        )}
 
         {prefs && (
           <section className="sheet__section sheet__section--rows sheet__section--divided">

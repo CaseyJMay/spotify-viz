@@ -14,6 +14,14 @@ export default defineConfig({
   },
   build: {
     outDir: 'build',
+    // TVs run older browsers (LG webOS 6 is Chromium 79), and the desktop app
+    // serves the same build to them for "Watch on another screen".
+    target: ['es2019', 'chrome79', 'safari14'],
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        screen: 'screen.html',
+      },
+    },
   },
 });
-

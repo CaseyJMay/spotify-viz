@@ -6,17 +6,16 @@ export const VISUAL_LABELS: Record<string, { name: string; glyph: string }> = {
   topographicEchoes: { name: "Contour", glyph: "M42 22a8 8 0 1 0 16 0a8 8 0 1 0-16 0M32 22a18 17 0 1 0 36 0a18 17 0 1 0-36 0" },
   orbitalSystem: { name: "Orbit", glyph: "M20 22a30 10 0 1 0 60 0a30 10 0 1 0-60 0M46 22a4 4 0 1 0 8 0a4 4 0 1 0-8 0M75 15a2 2 0 1 0 4 0a2 2 0 1 0-4 0" },
   eclipse: { name: "Eclipse", glyph: "M38 22a12 12 0 1 0 24 0a12 12 0 1 0-24 0M50 4v5M50 35v5M31 22h-5M74 22h-5M36 9l3 3M64 9l-3 3M36 35l3-3M64 35l-3-3" },
+  ink: { name: "Ink", glyph: "M50 6c-6 8-10 13-10 18a10 10 0 0 0 20 0c0-5-4-10-10-18M16 34c9-7 17 5 28-1M84 12c-8 6-15-2-23 2" },
   tide: { name: "Tide", glyph: "M41 14a9 9 0 1 0 18 0a9 9 0 1 0-18 0M14 30h72M30 35h40M38 40h24" },
   radialBars: { name: "Halo", glyph: "M50 5v7M62 8l-3 6M71 16l-6 4M38 8l3 6M29 16l6 4M74 28h-7M26 28h7M44 26a6 6 0 1 0 12 0a6 6 0 1 0-12 0" },
 };
 
 export const ATMOSPHERE_LABELS: Record<string, string> = {
-  chromaticAtmosphere: "Album glow",
-  albumDreamscape: "Dreamscape",
-  liquidLight: "Liquid light",
-  deepSpace: "Deep space",
   nebula: "Nebula",
   spotlight: "Spotlight",
+  albumDreamscape: "Dreamscape",
+  liquidLight: "Liquid light",
 };
 
 export function visualName(id: string, fallback: string): string {

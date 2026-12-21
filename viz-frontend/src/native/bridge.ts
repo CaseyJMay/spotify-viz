@@ -19,6 +19,41 @@ export interface NativeTrack {
 
 export type NativeControl = "playpause" | "next" | "previous";
 
+/** Watch on another screen: whether it's on, and the addresses to open. */
+/** A TV VizJam can open itself on (LG webOS, found on the network). */
+export interface Tv {
+  id: string;
+  name: string;
+  model: string;
+  /** Answered the last network search. */
+  online: boolean;
+  /** Allowed VizJam before, so showing needs no prompt. */
+  paired: boolean;
+  state: "idle" | "pairing" | "opening" | "showing" | "error";
+  error: "declined" | "offline" | "slow" | "network" | "timeout" | "busy" | "unavailable" | "failed" | null;
+}
+
+export interface ScreenStatus {
+  on: boolean;
+  port?: number | null;
+  /** "192.168.1.23:4747", most likely first. */
+  addresses: string[];
+  viewers: number;
+  error?: "busy" | "unavailable" | null;
+}
+
+/** Analysed moments sent to another screen: times (ms) and their 25 levels. */
+export interface ScreenFeed {
+  t: number[];
+  b: number[][];
+}
+
+/** The look chosen in Settings, mirrored on the other screen. */
+export interface ScreenLook {
+  config: unknown;
+  funMode: boolean;
+}
+
 export interface DesktopPrefs {
   openWhenMusicStarts: boolean;
   /** null when the app isn't installed (development runs can't be login items). */
@@ -48,6 +83,24 @@ export interface VizJamBridge {
   onAudioSourceChange?(callback: (sink: string) => void): () => void;
   /** The window was shown, hidden (closed to the menu bar) or minimised. */
   onWindowVisible?(callback: (visible: boolean) => void): () => void;
+  // 0.6+: another screen on the home network (a TV, a tablet) watching.
+  screen?: {
+    status(): Promise<ScreenStatus>;
+    setOn(on: boolean): Promise<ScreenStatus>;
+    onStatus(callback: (status: ScreenStatus) => void): () => void;
+    onWatching(callback: (watching: boolean) => void): () => void;
+    publish(batch: ScreenFeed): void;
+    setLook(look: ScreenLook): void;
+  };
+  // 0.6+: one-click TVs.
+  tv?: {
+    list(): Promise<Tv[]>;
+    refresh(): Promise<Tv[]>;
+    show(id: string): Promise<void>;
+    stop(id: string): Promise<void>;
+    forget(id: string): Promise<void>;
+    onChange(callback: (tvs: Tv[]) => void): () => void;
+  };
   // 0.6+: companion screens (the Car Thing) connected through the local link.
   link?: {
     onActive(callback: (active: boolean) => void): () => void;

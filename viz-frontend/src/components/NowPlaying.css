@@ -11,6 +11,10 @@
 /* Chrome fades away when nothing has moved for a few seconds. */
 .np-chrome { transition: opacity 600ms var(--ag-ease), transform 600ms var(--ag-ease); }
 .now-playing--idle .np-chrome { opacity: 0; pointer-events: none; }
+/* The cast menu stays put while open (pairing waits on the TV, not the mouse). */
+.now-playing--idle .np-chrome:has(.cast__panel--open) { opacity: 1; pointer-events: auto; }
+.now-playing--idle .np-chrome:has(.cast__panel--open) button { pointer-events: auto; }
+.now-playing--idle .np-top:has(.cast__panel--open) { transform: none; }
 .now-playing--idle .np-chrome button { pointer-events: none; }
 .now-playing--idle .np-top { transform: translateY(-6px); }
 

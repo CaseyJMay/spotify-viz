@@ -5,6 +5,7 @@ import { topographicEchoesVisualizer } from "./topographicEchoes";
 import { orbitalSystemVisualizer } from "./orbitalSystem";
 import { eclipseVisualizer } from "./eclipse";
 import { tideVisualizer } from "./tide";
+import { inkVisualizer } from "./ink";
 
 // Shown in this order in Settings, and cycled in this order with V.
 export const VISUALIZERS: Record<string, Visualizer> = {
@@ -12,6 +13,7 @@ export const VISUALIZERS: Record<string, Visualizer> = {
   radialBars: radialBarsVisualizer,
   topographicEchoes: topographicEchoesVisualizer,
   auroraRibbons: auroraRibbonsVisualizer,
+  ink: inkVisualizer,
   eclipse: eclipseVisualizer,
   tide: tideVisualizer,
 };

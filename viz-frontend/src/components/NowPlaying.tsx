@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Song } from "../types";
 import { HaloMark } from "./HaloMark";
+import { CastMenu } from "./CastMenu";
 import { desktopPlatform } from "../native/bridge";
 import "./NowPlaying.css";
 
@@ -14,6 +15,8 @@ interface Transport {
 interface NowPlayingProps {
   song: Song;
   showTrack: boolean;
+  /** What the card says with no song; defaults to the desktop app's "Listening" line. */
+  empty?: { state: string; source: string; text: string };
   /** Where the track info comes from ("Spotify"), for the small live label. */
   sourceLabel: string;
   transport: Transport | null;
@@ -99,6 +102,7 @@ function useFullscreen() {
 export const NowPlaying: React.FC<NowPlayingProps> = ({
   song,
   showTrack,
+  empty,
   sourceLabel,
   transport,
   chromeVisible,
@@ -134,6 +138,7 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
           <span>vizjam</span>
         </div>
         <div className="np-actions">
+          {desktop && <CastMenu />}
           <button className="ag-icon-button" onClick={onNextVisual} aria-label={`Next visual style (now ${visualName})`} title="Next visual style  V">
             {Icon.visual}
           </button>
@@ -155,7 +160,7 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
         {toast}
       </div>
 
-      {!showTrack && desktop && (
+      {!showTrack && (desktop || empty) && (
         // Spotify isn't open (or nothing is playing in it): the visuals still
         // follow whatever the computer plays, so say what to do.
         <footer className="np-bottom">
@@ -168,11 +173,13 @@ export const NowPlaying: React.FC<NowPlayingProps> = ({
                   <i />
                   <i />
                 </span>
-                <span className="np-live__state">Listening</span>
+                <span className="np-live__state">{empty?.state ?? "Listening"}</span>
                 <span className="np-live__dot" aria-hidden="true" />
-                <span className="np-live__source">{desktopPlatform() === "mac" ? "Your Mac" : "Your computer"}</span>
+                <span className="np-live__source">
+                  {empty?.source ?? (desktopPlatform() === "mac" ? "Your Mac" : "Your computer")}
+                </span>
               </div>
-              <p className="np-empty">Play something in Spotify to see it here.</p>
+              <p className="np-empty">{empty?.text ?? "Play something in Spotify to see it here."}</p>
             </div>
           </div>
         </footer>

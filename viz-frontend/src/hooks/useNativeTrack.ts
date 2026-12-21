@@ -10,7 +10,7 @@ const emptySong: Song = {
   is_playing: false,
 };
 
-function toSong(track: NativeTrack): Song {
+export function toSong(track: NativeTrack): Song {
   if (track.error === "not-authorized") {
     return {
       ...emptySong,

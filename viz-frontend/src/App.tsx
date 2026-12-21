@@ -19,15 +19,32 @@ import { getBridge } from "./native/bridge";
 import { drawVisualizer } from "./canvas";
 import { hideRecord, renderRecord } from "./canvas/vinyl";
 import { DEFAULT_VISUALIZER, VISUALIZERS } from "./visualizers";
-import { DEFAULT_BACKGROUND, BACKGROUNDS } from "./backgrounds";
+import { DEFAULT_BACKGROUND, BACKGROUNDS, RETIRED_BACKGROUNDS } from "./backgrounds";
 import { recordDiagnostic } from "./diagnostics";
 import { onVisibilityChange, windowHidden } from "./native/visibility";
+import { IS_SCREEN, pumpRemoteMusic, useRemote, useRemoteAudio, useRemoteTrack } from "./screen/remote";
+import { ScreenHint } from "./components/ScreenHint";
+import { ATMOSPHERE_LABELS } from "./components/labels";
+
+// On another screen (a TV), the analysis and the song come from the computer
+// over the network instead of from this device. Fixed for the page's lifetime,
+// so the hooks below are always the same ones.
+const useAudioSource = (IS_SCREEN ? useRemoteAudio : useAudioCapture) as typeof useAudioCapture;
+const useTrackSource = (IS_SCREEN ? useRemoteTrack : useNativeTrack) as typeof useNativeTrack;
 
 const CONFIG_KEY = "vizjam-config";
 
 // Restore the last visualizer/background/effects, ignoring anything stale
 // (e.g. a visualizer that has since been removed).
 function loadConfig(): Config {
+  try {
+    return sanitizeConfig(JSON.parse(localStorage.getItem(CONFIG_KEY) || "{}"));
+  } catch {
+    return sanitizeConfig({});
+  }
+}
+
+function sanitizeConfig(saved: Partial<Config>): Config {
   const defaults: Config = {
     ripples: false,
     bassThump: false,
@@ -36,21 +53,18 @@ function loadConfig(): Config {
     visualizer: DEFAULT_VISUALIZER,
     background: DEFAULT_BACKGROUND,
   };
-  try {
-    const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || "{}") as Partial<Config>;
-    return {
+  return {
       ripples: typeof saved.ripples === "boolean" ? saved.ripples : defaults.ripples,
       bassThump: typeof saved.bassThump === "boolean" ? saved.bassThump : defaults.bassThump,
       vinyl: typeof saved.vinyl === "boolean" ? saved.vinyl : defaults.vinyl,
       colorWave: saved.colorWave === "restore" || saved.colorWave === "prism" ? saved.colorWave : defaults.colorWave,
       visualizer:
         saved.visualizer && saved.visualizer in VISUALIZERS ? saved.visualizer : defaults.visualizer,
-      background:
-        saved.background && saved.background in BACKGROUNDS ? saved.background : defaults.background,
-    };
-  } catch {
-    return defaults;
-  }
+      background: (() => {
+        const id = saved.background && (RETIRED_BACKGROUNDS[saved.background] ?? saved.background);
+        return id && id in BACKGROUNDS ? id : defaults.background;
+      })(),
+  };
 }
 
 const App: React.FC = () => {
@@ -76,7 +90,10 @@ const App: React.FC = () => {
   // Custom hooks
   const spotifyData = useSpotifyData();
   // Desktop app: exact track info + controls straight from Spotify.
-  const native = useNativeTrack();
+  const native = useTrackSource();
+  // The desktop app itself (not a TV watching it).
+  const desktop = native.available && !IS_SCREEN;
+  const remote = IS_SCREEN ? useRemote() : null;
   const {
     bands,
     status: captureStatus,
@@ -84,7 +101,7 @@ const App: React.FC = () => {
     captureStream,
     subscribePcm,
     start: startCapture,
-  } = useAudioCapture(funLabEnabled);
+  } = useAudioSource(funLabEnabled);
   // Reading the screen is only needed in the browser version.
   const screenMetadata = useScreenMetadata(native.available ? null : captureStream);
   const song = native.available
@@ -120,7 +137,7 @@ const App: React.FC = () => {
     : screenMetadata.available || spotifyData.available;
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Chrome stays up while settings are open or the desktop player is paused.
-  const { menuVisible } = useMenuVisibility(settingsOpen || (native.available && !native.isPlaying));
+  const { menuVisible } = useMenuVisibility(settingsOpen || (desktop && !native.isPlaying));
   const legacyControls = usePlaybackControls();
   const handlePlayPause = (playing: boolean) =>
     native.available ? native.control("playpause") : legacyControls.handlePlayPause(playing);
@@ -154,6 +171,17 @@ const App: React.FC = () => {
     root.setProperty("--ag-accent-2", luminous(gradientColors[gradientColors.length - 1], "#8e9bff"));
   }, [gradientColors]);
 
+  // Another screen shows the look chosen on the computer; the computer sends it.
+  useEffect(() => {
+    getBridge()?.screen?.setLook({ config, funMode: funModeEnabled });
+  }, [config, funModeEnabled]);
+  const remoteLook = remote?.look ?? null;
+  useEffect(() => {
+    if (!remoteLook) return;
+    setConfig(sanitizeConfig(remoteLook.config as Partial<Config>));
+    setFunModeEnabled(Boolean(remoteLook.funMode));
+  }, [remoteLook]);
+
   const visualIds = Object.keys(VISUALIZERS);
   const nextVisual = () =>
     setConfig((prev) => {
@@ -162,6 +190,22 @@ const App: React.FC = () => {
     });
   const nextVisualRef = useRef(nextVisual);
   nextVisualRef.current = nextVisual;
+  // On a TV the remote's arrows step through the looks: left and right the
+  // visual style, up and down the atmosphere. The name shows briefly.
+  const [lookToast, setLookToast] = useState<{ key: string; name: string } | null>(null);
+  const stepLook = (kind: "visualizer" | "background", step: number) =>
+    setConfig((prev) => {
+      const ids = Object.keys(kind === "visualizer" ? VISUALIZERS : BACKGROUNDS);
+      const next = ids[(ids.indexOf(prev[kind]) + step + ids.length) % ids.length];
+      const name =
+        kind === "visualizer"
+          ? visualName(next, VISUALIZERS[next]?.name ?? "")
+          : ATMOSPHERE_LABELS[next] ?? BACKGROUNDS[next]?.name ?? "";
+      setLookToast({ key: `${kind}:${next}:${Date.now()}`, name });
+      return { ...prev, [kind]: next };
+    });
+  const stepLookRef = useRef(stepLook);
+  stepLookRef.current = stepLook;
 
   // The desktop app menu (⌘,) opens settings.
   useEffect(() => {
@@ -189,6 +233,25 @@ const App: React.FC = () => {
       const target = event.target as HTMLElement | null;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName)) return;
+      if (IS_SCREEN) {
+        const step: Record<string, ["visualizer" | "background", number]> = {
+          ArrowRight: ["visualizer", 1],
+          ArrowLeft: ["visualizer", -1],
+          ArrowUp: ["background", -1],
+          ArrowDown: ["background", 1],
+        };
+        if (step[event.key]) {
+          event.preventDefault();
+          stepLookRef.current(...step[event.key]);
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (document.fullscreenElement) void document.exitFullscreen?.();
+          else void document.documentElement.requestFullscreen?.().catch(() => {});
+          return;
+        }
+      }
       if (event.key === "f" || event.key === "F") {
         event.preventDefault();
         if (document.fullscreenElement) void document.exitFullscreen();
@@ -196,14 +259,14 @@ const App: React.FC = () => {
       } else if (event.key === "v" || event.key === "V") {
         event.preventDefault();
         nextVisualRef.current();
-      } else if (event.key === " " && native.available) {
+      } else if (event.key === " " && desktop) {
         event.preventDefault();
         playPauseRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [native.available]);
+  }, [desktop]);
 
   const lastBandsRef = useRef(bands);
   const bandsUpdatedAtRef = useRef(performance.now());
@@ -256,9 +319,16 @@ const App: React.FC = () => {
     let running = true;
     let lastStallLoggedAt = 0;
 
+    // A TV's browser can be much slower than a computer. There, the scene is
+    // drawn at a lower resolution (and stretched) whenever it can't keep up.
+    let quality = 1;
+    let slowFrames = 0;
+    let countedFrames = 0;
+    let windowStart = 0;
+    let steadyWindows = 0;
     const resizeCanvas = () => {
-      const width = window.innerWidth;
-      const height = window.innerHeight;
+      const width = Math.round(window.innerWidth * quality);
+      const height = Math.round(window.innerHeight * quality);
       if (canvas.width === width && canvas.height === height) return;
       canvas.width = width;
       canvas.height = height;
@@ -274,6 +344,37 @@ const App: React.FC = () => {
         lastStallLoggedAt = now;
       }
 
+      if (IS_SCREEN) {
+        pumpRemoteMusic(now);
+        // Every 3 seconds: if most frames were slow (under ~40 fps), drop the
+        // resolution a step; after 15 smooth seconds, raise it again.
+        if (frameDelta > 0 && frameDelta < 250) {
+          countedFrames += 1;
+          if (frameDelta > 26) slowFrames += 1;
+        }
+        if (!windowStart) windowStart = now;
+        if (now - windowStart >= 3000) {
+          const slowShare = countedFrames ? slowFrames / countedFrames : 0;
+          if (countedFrames > 30 && slowShare > 0.5 && quality > 0.5) {
+            quality = Math.max(0.5, quality - 0.15);
+            steadyWindows = 0;
+            resizeCanvas();
+            recordDiagnostic("screen-quality", { quality });
+          } else if (slowShare < 0.05) {
+            steadyWindows += 1;
+            if (steadyWindows >= 5 && quality < 1) {
+              quality = Math.min(1, quality + 0.15);
+              steadyWindows = 0;
+              resizeCanvas();
+              recordDiagnostic("screen-quality", { quality });
+            }
+          } else {
+            steadyWindows = 0;
+          }
+          windowStart = now;
+          slowFrames = countedFrames = 0;
+        }
+      }
       const current = renderStateRef.current;
       const music = getMusic();
       // Rings of light leave the artwork on the beat (see MusicState.ring).
@@ -298,6 +399,7 @@ const App: React.FC = () => {
           albumImage: albumImageRef.current,
           ripples: ripplesRef.current,
           menuVisible: current.menuVisible,
+          pixelScale: quality,
         });
       } catch (error) {
         recordDiagnostic("render-error", {
@@ -412,19 +514,23 @@ const App: React.FC = () => {
 
   return (
     <>
-      <AudioCapturePrompt
-        status={captureStatus}
-        error={captureError}
-        presentationReady={native.available || screenMetadata.status === "ready"}
-        onStart={startCapture}
-        desktop={native.available}
-      />
+      {!IS_SCREEN && (
+        <AudioCapturePrompt
+          status={captureStatus}
+          error={captureError}
+          presentationReady={native.available || screenMetadata.status === "ready"}
+          onStart={startCapture}
+          desktop={native.available}
+        />
+      )}
       <NowPlaying
         song={song}
         showTrack={metadataAvailable}
         sourceLabel="Spotify"
         transport={
-          native.available || (spotifyData.available && !screenMetadata.available)
+          IS_SCREEN
+            ? null
+            : native.available || (spotifyData.available && !screenMetadata.available)
             ? {
                 isPlaying,
                 onPlayPause: () => handlePlayPause(isPlaying),
@@ -433,14 +539,27 @@ const App: React.FC = () => {
               }
             : null
         }
-        chromeVisible={menuVisible}
-        desktop={native.available}
-        visualName={visualName(config.visualizer, VISUALIZERS[config.visualizer]?.name ?? "")}
-        visualKey={config.visualizer}
+        chromeVisible={IS_SCREEN ? false : menuVisible}
+        desktop={desktop}
+        empty={
+          remote
+            ? remote.connected
+              ? { state: "Connected", source: remote.computer || "Your computer", text: "Play something in Spotify to see it here." }
+              : {
+                  state: remote.everConnected ? "Reconnecting" : "Connecting",
+                  source: "VizJam",
+                  text: "Looking for VizJam on your computer.",
+                }
+            : undefined
+        }
+        visualName={
+          lookToast?.name ?? visualName(config.visualizer, VISUALIZERS[config.visualizer]?.name ?? "")
+        }
+        visualKey={lookToast?.key ?? config.visualizer}
         onNextVisual={nextVisual}
         onOpenSettings={() => setSettingsOpen(true)}
       />
-      <SettingsSheet
+      {!IS_SCREEN && <SettingsSheet
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         config={config}
@@ -450,11 +569,17 @@ const App: React.FC = () => {
         }}
         funMode={funModeEnabled}
         onToggleFunMode={toggleFunMode}
+      />}
+      {/* Always fills the window; on a slow TV it holds fewer pixels, stretched. */}
+      <canvas
+        ref={canvasRef}
+        className="viz-canvas"
+        style={{ display: "block", position: "fixed", left: 0, top: 0, width: "100vw", height: "100vh" }}
       />
-      <canvas ref={canvasRef} className="viz-canvas" style={{ display: "block" }} />
       <canvas ref={recordRef} className="viz-record" aria-hidden="true" />
       <ColorWave mode={config.colorWave} getColors={() => gradientColorsRef.current} />
-      {native.available && <div className="desktop-drag-region" aria-hidden="true" />}
+      {desktop && <div className="desktop-drag-region" aria-hidden="true" />}
+      {IS_SCREEN && <ScreenHint connected={Boolean(remote?.connected)} />}
       <FunMode
         enabled={funModeEnabled}
         onObservation={funLabEnabled ? funLab.observe : undefined}
