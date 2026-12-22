@@ -22,6 +22,7 @@ import { DEFAULT_VISUALIZER, VISUALIZERS } from "./visualizers";
 import { DEFAULT_BACKGROUND, BACKGROUNDS, RETIRED_BACKGROUNDS } from "./backgrounds";
 import { recordDiagnostic } from "./diagnostics";
 import { onVisibilityChange, windowHidden } from "./native/visibility";
+import { IS_SCENE } from "./screen/mode";
 import { IS_SCREEN, pumpRemoteMusic, useRemote, useRemoteAudio, useRemoteTrack } from "./screen/remote";
 import { ScreenHint } from "./components/ScreenHint";
 import { ATMOSPHERE_LABELS } from "./components/labels";
@@ -321,7 +322,17 @@ const App: React.FC = () => {
 
     // A TV's browser can be much slower than a computer. There, the scene is
     // drawn at a lower resolution (and stretched) whenever it can't keep up.
-    let quality = 1;
+    //
+    // The picture sent to a TV as video is capped at the 60 frames a second a TV
+    // shows, and steps down from 900 lines to 720 if the graphics chip is too
+    // busy. Meanwhile this window, which nobody's watching closely, draws fewer
+    // pixels to leave it room.
+    let quality = IS_SCENE ? 0.8334 : 1;
+    let lastSceneAt = 0;
+    const stopWatchingCast = getBridge()?.screen?.onStatus((status) => {
+      quality = status.playing ? 0.6 : 1;
+      resizeCanvas();
+    });
     let slowFrames = 0;
     let countedFrames = 0;
     let windowStart = 0;
@@ -337,6 +348,14 @@ const App: React.FC = () => {
 
     const animFrame = (now: number) => {
       if (!running) return;
+      if (IS_SCENE) {
+        if (now - lastSceneAt < 14.5) {
+          animationFrameId = requestAnimationFrame(animFrame);
+          return;
+        }
+        // Keep to an even beat of 60 on displays that refresh faster.
+        lastSceneAt = now - lastSceneAt > 40 ? now : Math.max(lastSceneAt + 1000 / 60, now - 4);
+      }
       const frameDelta = lastFrameAt > 0 ? now - lastFrameAt : 0;
       lastFrameAt = now;
       if (frameDelta > 250 && !windowHidden() && now - lastStallLoggedAt > 5000) {
@@ -355,7 +374,12 @@ const App: React.FC = () => {
         if (!windowStart) windowStart = now;
         if (now - windowStart >= 3000) {
           const slowShare = countedFrames ? slowFrames / countedFrames : 0;
-          if (countedFrames > 30 && slowShare > 0.5 && quality > 0.5) {
+          if (IS_SCENE) {
+            if (countedFrames / (now - windowStart) < 0.05 && quality > 0.67) {
+              quality = Math.max(0.6667, quality - 0.0834);
+              resizeCanvas();
+            }
+          } else if (countedFrames > 30 && slowShare > 0.5 && quality > 0.5) {
             quality = Math.max(0.5, quality - 0.15);
             steadyWindows = 0;
             resizeCanvas();
@@ -500,6 +524,7 @@ const App: React.FC = () => {
       running = false;
       window.removeEventListener("resize", resizeCanvas);
       stopWatchingVisibility();
+      stopWatchingCast?.();
       cancelAnimationFrame(animationFrameId);
       window.clearInterval(watchdogId);
       recordDiagnostic("animation-stop");

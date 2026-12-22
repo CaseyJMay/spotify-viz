@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VizJam</title>
+<!-- What a TV opens: VizJam as live video from the computer (see native/cast.ts).
+     Plain script, no build step, so it runs in any TV browser with WebRTC. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #07060b; overflow: hidden; cursor: none; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #note { position: fixed; left: 0; right: 0; bottom: 9vh; text-align: center; color: #e9e6f2; opacity: 0;
+    font: 400 2.6vh/1.4 system-ui, sans-serif; letter-spacing: .02em; text-shadow: 0 0 2vh #000; transition: opacity .6s; }
+  #note.on { opacity: .85; }
+</style>
+</head>
+<body>
+<video id="video" autoplay playsinline></video>
+<div id="note" role="status"></div>
+<script>
+(function () {
+  var video = document.getElementById("video");
+  var note = document.getElementById("note");
+  var pc = null, remote = null, build = "", attempt = 0, failures = 0, retry = 0, silent = false;
+
+  function say(text) { note.textContent = text || note.textContent; note.className = text ? "on" : ""; }
+  // No WebRTC, or it keeps failing: draw the visuals here instead.
+  function drawHere() { location.replace("/screen.html"); }
+  if (!window.RTCPeerConnection || !window.EventSource) return drawHere();
+
+  function report(data) {
+    fetch("/v1/stats?" + new URLSearchParams(data)).catch(function () {});
+  }
+  function play() {
+    video.muted = false;
+    video.play().then(function () { silent = false; say(""); }, function () {
+      // Sound needs a key press first in some browsers; the picture doesn't.
+      silent = true;
+      video.muted = true;
+      video.play().catch(function () {});
+      say("Press OK for sound");
+    });
+  }
+  function again(ms) { clearTimeout(retry); retry = setTimeout(connect, ms); }
+  function lost(mine) {
+    if (mine !== attempt) return;
+    failures += 1;
+    if (failures >= 4 && !video.videoWidth) return drawHere();
+    say("Reconnecting to VizJam…");
+    again(1500);
+  }
+
+  async function connect() {
+    var mine = ++attempt;
+    if (pc) pc.close();
+    var peer = pc = new RTCPeerConnection();
+    var giveUp = setTimeout(function () { if (peer.connectionState !== "connected") lost(mine); }, 9000);
+    peer.ontrack = function (event) {
+      // A little room for Wi-Fi hiccups; picture and sound wait together.
+      try { event.receiver.playoutDelayHint = 0.12; } catch (e) {}
+      if (video.srcObject !== event.streams[0]) { video.srcObject = event.streams[0]; play(); }
+    };
+    peer.ondatachannel = function (event) { remote = event.channel; };
+    peer.onconnectionstatechange = function () {
+      if (peer.connectionState === "connected") { clearTimeout(giveUp); failures = 0; if (!silent) say(""); }
+      if (peer.connectionState === "failed") lost(mine);
+    };
+    try {
+      var response = await fetch("/v1/cast", { method: "POST" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      var session = await response.json();
+      await peer.setRemoteDescription({ type: "offer", sdp: session.sdp });
+      var answer = await peer.createAnswer();
+      // Unless asked, browsers fold received sound down to mono.
+      answer.sdp = answer.sdp.replace(/(a=fmtp:\d+ [^\r\n]*minptime[^\r\n]*)/, "$1;stereo=1;sprop-stereo=1");
+      await peer.setLocalDescription(answer);
+      await new Promise(function (resolve) {
+        if (peer.iceGatheringState === "complete") return resolve();
+        setTimeout(resolve, 1500);
+        peer.addEventListener("icegatheringstatechange", function () { if (peer.iceGatheringState === "complete") resolve(); });
+      });
+      if (mine !== attempt) return;
+      await fetch("/v1/cast?id=" + session.id, { method: "POST", body: peer.localDescription.sdp });
+    } catch (error) {
+      clearTimeout(giveUp);
+      report({ note: String(error.message || error).slice(0, 80) });
+      lost(mine);
+    }
+  }
+
+  // Says this screen is watching, and notices when the computer comes back or
+  // VizJam has been updated.
+  var events = new EventSource("/v1/stream?tv=1");
+  events.addEventListener("hello", function (event) {
+    var hello = JSON.parse(event.data);
+    if (build && hello.build !== build) return location.reload();
+    build = hello.build;
+    again(0);
+  });
+
+  addEventListener("keydown", function (event) {
+    if (silent) play();
+    if (/^Arrow/.test(event.key)) {
+      event.preventDefault();
+      if (remote && remote.readyState === "open") remote.send(event.key);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(function () {});
+      else if (!silent) document.exitFullscreen();
+    }
+  });
+
+  // How well it's playing, for VizJam's log.
+  var last = null, ticks = 0;
+  setInterval(async function () {
+    if (!pc || pc.connectionState !== "connected") { last = null; return; }
+    var now = { at: performance.now() }, out = {};
+    (await pc.getStats()).forEach(function (s) {
+      if (s.type !== "inbound-rtp") return;
+      if (s.kind === "video") {
+        now.frames = s.framesDecoded; now.bytes = s.bytesReceived;
+        out.size = s.frameWidth + "x" + s.frameHeight; out.dropped = s.framesDropped; out.freezes = s.freezeCount; out.lost = s.packetsLost;
+      } else { now.heard = s.totalSamplesReceived; now.patched = s.concealedSamples - (s.silentConcealedSamples || 0); now.audioBytes = s.bytesReceived; now.stretched = (s.insertedSamplesForDeceleration || 0) + (s.removedSamplesForAcceleration || 0); }
+    });
+    if (last && (ticks++ < 4 || ticks % 6 === 0)) {
+      var seconds = (now.at - last.at) / 1000;
+      out.fps = ((now.frames - last.frames) / seconds).toFixed(0);
+      out.mbps = ((now.bytes - last.bytes) * 8 / 1e6 / seconds).toFixed(1);
+      out.sound = silent ? "blocked" : (now.heard > last.heard ? "on" : "off");
+      out.patched = now.patched - last.patched;
+      out.stretched = now.stretched - last.stretched;
+      out.kbps = ((now.audioBytes - last.audioBytes) * 8 / 1000 / seconds).toFixed(0);
+      report(out);
+    }
+    last = now;
+  }, 5000);
+
+  say("Connecting to VizJam…");
+})();
+</script>
+</body>
+</html>

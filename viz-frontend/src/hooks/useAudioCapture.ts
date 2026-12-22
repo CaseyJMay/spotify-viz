@@ -6,6 +6,7 @@ import { feedMusic, resetMusic } from "../audio/live";
 import { recordDiagnostic } from "../diagnostics";
 import { desktopPlatform, getBridge, isDesktopApp } from "../native/bridge";
 import { openLinuxSystemAudio } from "../native/linuxAudio";
+import { setCastSound } from "../native/cast";
 import { companionShowing, onVisibilityChange, windowHidden } from "../native/visibility";
 
 export type CaptureStatus =
@@ -302,6 +303,9 @@ export function useAudioCapture(capturePcm = false) {
   }, [capturePcm, stop]);
 
   useEffect(() => () => stop(), [stop]);
+
+  // The same sound can go to a TV that's showing VizJam.
+  useEffect(() => setCastSound(captureStream), [captureStream]);
 
   // Desktop app: nothing to pick, so start listening as soon as we load.
   useEffect(() => {

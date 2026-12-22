@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { getBridge, ScreenStatus, Tv } from "../native/bridge";
+import { desktopPlatform, getBridge, ScreenStatus, Tv } from "../native/bridge";
 import "./CastMenu.css";
 
 // The cast button in the top bar: TVs VizJam can open itself on (one click
@@ -106,6 +106,15 @@ export const CastMenu: React.FC = () => {
   if (!tvApi || !screenApi) return null;
 
   const showing = tvs.some((tv) => tv.state === "showing") || (screen?.viewers ?? 0) > 0;
+  const soundOn = Boolean(screen?.sound);
+  const mac = desktopPlatform() === "mac";
+  const soundHint = !soundOn
+    ? mac
+      ? "Mutes this Mac while the TV plays"
+      : "Plays on both; turn this computer's speakers down"
+    : screen?.playing
+      ? "Playing on the TV"
+      : "Starts when VizJam is on the TV";
   const address = screen?.on ? screen.addresses[0] : undefined;
 
   return (
@@ -172,6 +181,27 @@ export const CastMenu: React.FC = () => {
           <p className="cast__empty">
             {searching ? "Looking for TVs on your Wi-Fi…" : "No TVs found. VizJam finds LG TVs on your Wi-Fi when they're on."}
           </p>
+        )}
+
+        {screenApi.setSound && (
+          <div className="cast__other">
+            <div className="cast__other-row">
+              <span className="cast__other-text">
+                <span className="cast__other-label">Sound on the TV</span>
+                <span className="cast__other-hint">{soundHint}</span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={soundOn}
+                aria-label="Sound on the TV"
+                className={"sheet-switch ag-focus" + (soundOn ? " sheet-switch--on" : "")}
+                onClick={() => screenApi.setSound!(!soundOn).then(setScreen)}
+              >
+                <span className="sheet-switch__knob" />
+              </button>
+            </div>
+          </div>
         )}
 
         <div className="cast__other">

@@ -39,10 +39,19 @@ export interface ScreenStatus {
   /** "192.168.1.23:4747", most likely first. */
   addresses: string[];
   viewers: number;
+  /** "Sound on the TV" is on. */
+  sound?: boolean;
+  /** A TV is playing the live video. */
+  playing?: boolean;
   error?: "busy" | "unavailable" | null;
 }
 
 /** Analysed moments sent to another screen: times (ms) and their 25 levels. */
+export type CastRequest =
+  | { type: "offer"; id: string; source: string; sound: boolean }
+  | { type: "answer"; id: string; sdp: string }
+  | { type: "end"; id: string }
+  | { type: "sound"; id?: string; on: boolean };
 export interface ScreenFeed {
   t: number[];
   b: number[][];
@@ -90,7 +99,15 @@ export interface VizJamBridge {
     onStatus(callback: (status: ScreenStatus) => void): () => void;
     onWatching(callback: (watching: boolean) => void): () => void;
     publish(batch: ScreenFeed): void;
+    setSound?(on: boolean): Promise<ScreenStatus>;
     setLook(look: ScreenLook): void;
+  };
+  /** Live video for a TV (see native/cast.ts). */
+  cast?: {
+    onRequest(callback: (request: CastRequest) => void): () => void;
+    offer(id: string, sdp: string | null): void;
+    state(id: string, state: string): void;
+    key(name: string): void;
   };
   // 0.6+: one-click TVs.
   tv?: {

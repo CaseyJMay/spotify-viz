@@ -84,8 +84,28 @@ contextBridge.exposeInMainWorld("vizjam", {
     publish(batch) {
       ipcRenderer.send("screen:feed", batch);
     },
+    setSound(on) {
+      return ipcRenderer.invoke("screen:sound", on);
+    },
     setLook(look) {
       ipcRenderer.send("screen:look", look);
+    },
+  },
+  // Live video for the TV: requests from the app, and the page's replies.
+  cast: {
+    onRequest(callback) {
+      const handler = (_event, request) => callback(request);
+      ipcRenderer.on("cast:request", handler);
+      return () => ipcRenderer.removeListener("cast:request", handler);
+    },
+    offer(id, sdp) {
+      ipcRenderer.send("cast:offer", id, sdp);
+    },
+    state(id, state) {
+      ipcRenderer.send("cast:state", id, state);
+    },
+    key(name) {
+      ipcRenderer.send("cast:key", name);
     },
   },
   // One-click TVs (0.5.3+): LG webOS TVs found on the network.

@@ -1,7 +1,8 @@
 // Show VizJam on a TV with one click.
 //
-// LG webOS TVs (2014 on) answer an SSDP search and take commands over a local
-// websocket. VizJam finds them, pairs once (the TV asks "Allow VizJam?" the
+// LG webOS TVs (2014 on) take commands over a local websocket. Most answer an
+// SSDP search; some newer ones don't, so VizJam also looks for LG's
+// certificate on the control port. It finds them, pairs once (the TV asks "Allow VizJam?" the
 // first time), then tells the TV's web browser to open VizJam's screen page.
 // The pairing key is kept, so later it's just "Show". Everything stays on the
 // local network.
@@ -9,6 +10,9 @@
 
 const dgram = require("node:dgram");
 const http = require("node:http");
+const net = require("node:net");
+const os = require("node:os");
+const tls = require("node:tls");
 const fs = require("node:fs");
 const path = require("node:path");
 const LGTV = require("lgtv2");
@@ -55,8 +59,151 @@ function xmlField(xml, tag) {
   return match ? match[1].replace(/&amp;/g, "&").replace(/&apos;/g, "'").replace(/&quot;/g, '"').trim() : "";
 }
 
-// Search the network for LG TVs. Resolves with [{id, name, model, ip}].
-function search({ timeoutMs = 2500 } = {}) {
+// ---------- TVs that don't answer SSDP ----------
+const CONTROL_PORT = 3001; // webOS's secure control port
+const AIRPLAY_PORT = 7000;
+
+/** The text fields of a binary property list's top-level dictionary. */
+function plistStrings(buffer) {
+  const fields = {};
+  try {
+    if (buffer.toString("latin1", 0, 6) !== "bplist") return fields;
+    const trailer = buffer.length - 32;
+    const offsetSize = buffer[trailer + 6];
+    const refSize = buffer[trailer + 7];
+    const top = Number(buffer.readBigUInt64BE(trailer + 16));
+    const table = Number(buffer.readBigUInt64BE(trailer + 24));
+    const offsetOf = (ref) => buffer.readUIntBE(table + ref * offsetSize, offsetSize);
+    // An object's length, and where its contents start.
+    const sized = (at) => {
+      const low = buffer[at] & 0x0f;
+      if (low !== 0x0f) return [low, at + 1];
+      const bytes = 1 << (buffer[at + 1] & 0x0f);
+      return [buffer.readUIntBE(at + 2, bytes), at + 2 + bytes];
+    };
+    const text = (ref) => {
+      const at = offsetOf(ref);
+      const kind = buffer[at] >> 4;
+      if (kind !== 5 && kind !== 6) return null;
+      const [length, start] = sized(at);
+      if (kind === 5) return buffer.toString("latin1", start, start + length);
+      return Buffer.from(buffer.subarray(start, start + length * 2)).swap16().toString("utf16le");
+    };
+    const dict = offsetOf(top);
+    if (buffer[dict] >> 4 !== 0xd) return fields;
+    const [count, start] = sized(dict);
+    for (let i = 0; i < count; i++) {
+      const key = text(buffer.readUIntBE(start + i * refSize, refSize));
+      const value = text(buffer.readUIntBE(start + (count + i) * refSize, refSize));
+      if (key && value !== null) fields[key] = value;
+    }
+  } catch {} // not a list we can read: the TV still works, just without a name
+  return fields;
+}
+
+function fetchPlist(ip, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    const req = http.get({ host: ip, port: AIRPLAY_PORT, path: "/info", timeout: timeoutMs }, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > 256 * 1024) req.destroy();
+        else chunks.push(chunk);
+      });
+      res.on("end", () => resolve(plistStrings(Buffer.concat(chunks))));
+      res.on("error", () => resolve({}));
+    });
+    req.on("timeout", () => req.destroy());
+    req.on("error", () => resolve({}));
+  });
+}
+
+function portOpen(ip, port, timeoutMs) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: ip, port });
+    const finish = (open) => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+/** Is this LG's control port? Its certificate says so (nothing is sent). */
+function hasLgCertificate(ip, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const socket = tls.connect({ host: ip, port: CONTROL_PORT, rejectUnauthorized: false }, () => {
+      const organisation = String(socket.getPeerCertificate()?.subject?.O ?? "");
+      finish(/^LG Electronics/i.test(organisation));
+    });
+    const finish = (yes) => {
+      socket.destroy();
+      resolve(yes);
+    };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once("error", () => finish(false));
+  });
+}
+
+async function probe(ip) {
+  if (!(await portOpen(ip, CONTROL_PORT, 600)) || !(await hasLgCertificate(ip))) return null;
+  const info = await fetchPlist(ip);
+  return {
+    // The AirPlay device id stays put when the TV's address changes.
+    id: info.deviceID ? `lg-${info.deviceID.replace(/[^0-9a-f]/gi, "").toLowerCase()}` : `lg-${ip}`,
+    name: (info.name ?? "").replace(/^\[LG\]\s*/i, "") || "LG TV",
+    model: info.model ?? "",
+    ip,
+  };
+}
+
+/** Every other address on this computer's home networks (their /24 only). */
+function neighbours() {
+  const addresses = new Set();
+  for (const [name, entries] of Object.entries(os.networkInterfaces())) {
+    if (/^(docker|br-|veth|virbr|vmnet|vEthernet|utun|tun|tap|wg|tailscale|bridge)/i.test(name)) continue;
+    for (const entry of entries ?? []) {
+      const isHome = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(entry.address);
+      if (entry.family !== "IPv4" || entry.internal || !isHome) continue;
+      const base = entry.address.split(".").slice(0, 3).join(".");
+      for (let i = 1; i < 255; i++) if (`${base}.${i}` !== entry.address) addresses.add(`${base}.${i}`);
+    }
+  }
+  return [...addresses];
+}
+
+async function probeAll(ips) {
+  const tvs = [];
+  const queue = [...ips];
+  // A few dozen at a time: quick, without flooding the router.
+  await Promise.all(
+    Array.from({ length: 64 }, async () => {
+      while (queue.length) {
+        const tv = await probe(queue.shift());
+        if (tv) tvs.push(tv);
+      }
+    }),
+  );
+  return tvs;
+}
+
+/**
+ * Search the network for LG TVs. Resolves with [{id, name, model, ip}].
+ * @param {string[]} knownIps  where TVs were last seen; checked before looking everywhere
+ */
+async function search({ timeoutMs = 2500, knownIps = [] } = {}) {
+  const [answered, probed] = await Promise.all([
+    ssdpSearch(timeoutMs),
+    // Look everywhere only when no TV is where one was last seen.
+    probeAll(knownIps).then((tvs) => (tvs.length ? tvs : probeAll(neighbours()))),
+  ]);
+  return [...answered, ...probed.filter((tv) => !answered.some((t) => t.ip === tv.ip))];
+}
+
+function ssdpSearch(timeoutMs) {
   return new Promise((resolve) => {
     const found = new Map();
     const pending = [];
@@ -177,9 +324,17 @@ function createTvs({ getPaired, savePaired, ensureServer, watchers, dataDir, onC
   async function refresh() {
     if (searching) return searching;
     searching = (async () => {
-      const tvs = await search();
+      const known = [...found.values(), ...Object.values(getPaired())].map((tv) => tv.ip).filter(Boolean);
+      const tvs = await search({ knownIps: [...new Set(known)] });
       const now = Date.now();
       for (const tv of tvs) {
+        // The two searches name a TV differently. If it's one we already know
+        // at this address, keep its id, so its pairing still applies.
+        if (!getPaired()[tv.id]) {
+          const same = Object.entries(getPaired()).find(([, saved]) => saved.ip === tv.ip)?.[0];
+          const id = same ?? [...found.values()].find((seen) => seen.ip === tv.ip)?.id;
+          if (id) tv.id = id;
+        }
         found.set(tv.id, { ...tv, seenAt: now });
         // Keep a paired TV's address and name current (DHCP moves things).
         const paired = getPaired();
@@ -336,4 +491,4 @@ function createTvs({ getPaired, savePaired, ensureServer, watchers, dataDir, onC
   };
 }
 
-module.exports = { createTvs, search };
+module.exports = { createTvs, search, plistStrings };

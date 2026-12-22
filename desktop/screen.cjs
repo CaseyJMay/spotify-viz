@@ -2,12 +2,16 @@
 // the home network, such as a smart TV or a tablet. Off until it's turned on in
 // Settings.
 //
-// The other screen runs the same visuals itself; this computer sends it what is
-// playing and the live audio analysis (25 levels, about 60 moments a second),
-// plus the look chosen in Settings. It's read-only: nothing on the network can
-// control playback or change anything here.
+// The other screen plays VizJam as live video, drawn here and sent over WebRTC
+// (see cast.cjs), since TVs play video well but draw slowly. A browser without
+// WebRTC gets the screen page instead, which runs the visuals itself from the
+// live audio analysis (25 levels, about 60 moments a second). Viewers can only
+// watch and, with the remote's arrow keys, change the look shown on the TV.
 //
-//   GET /               the screen page (screen.html from the web build)
+//   GET  /              the TV page (tv.html)
+//   POST /v1/cast       start watching: {id, sdp} to answer at /v1/cast?id=…
+//   GET  /v1/stats      how well a TV is playing, for the log
+//   GET  /screen.html   the visuals drawn by the other screen itself
 //   GET /assets/…       the page's scripts, styles, fonts and Fun Mode loops
 //   GET /v1/stream      server-sent events: "hello", "track", "look", "feed"
 //   GET /v1/art         the current song's artwork, from this computer
@@ -15,6 +19,7 @@
 // Requests must name the computer by IP address, localhost or a .local name, so
 // a web page can't reach the server by pointing its own domain at this
 // computer (DNS rebinding).
+const crypto = require("node:crypto");
 const http = require("node:http");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -67,7 +72,17 @@ function allowedHost(host) {
   return /^(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:.]+\]|localhost|[a-z0-9-]+(\.[a-z0-9-]+)*\.local)(:\d+)?$/i.test(host || "");
 }
 
-function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log = () => {} }) {
+const isLoopback = (address) => /^(::1|(::ffff:)?127\.)/.test(address || "");
+
+/**
+ * @param {(count: number, tvs: number) => void} [options.onViewersChange]  tvs: how many want live video
+ * @param {{offer(): Promise<{id: string, sdp: string}>, answer(id: string, sdp: string): boolean}} [options.cast]
+ */
+function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, cast = null, log = () => {} }) {
+  // The hidden window that draws the TV's picture watches too, but doesn't count.
+  const outside = () => [...viewers].filter((res) => !res.isScene);
+  const changed = () => onViewersChange(outside().length, outside().filter((res) => res.isTv).length);
+
   const viewers = new Set();
   let server = null;
   let port = null;
@@ -142,7 +157,7 @@ function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log
   function serveFile(res, urlPath) {
     let relative;
     try {
-      relative = decodeURIComponent(urlPath === "/" ? "/screen.html" : urlPath);
+      relative = decodeURIComponent(urlPath === "/" ? "/tv.html" : urlPath);
     } catch {
       res.writeHead(400);
       return res.end();
@@ -165,7 +180,81 @@ function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log
     });
   }
 
+  // Changes with every build, so a page left open on the TV knows to reload.
+  let build = null;
+  function buildId() {
+    if (build === null) {
+      const hash = crypto.createHash("sha1");
+      for (const name of ["tv.html", "screen.html"]) {
+        try {
+          hash.update(fs.readFileSync(path.join(webRoot, name)));
+        } catch {}
+      }
+      build = hash.digest("hex").slice(0, 12);
+    }
+    return build;
+  }
+
+  function readBody(req, limit = 64 * 1024) {
+    return new Promise((resolve, reject) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > limit) {
+          reject(new Error("too large"));
+          req.destroy();
+        }
+      });
+      req.on("end", () => resolve(body));
+      req.on("error", reject);
+    });
+  }
+
+  async function serveCast(req, res) {
+    // Only pages served from here may ask.
+    const origin = req.headers.origin;
+    if (!cast || (origin && origin !== `http://${req.headers.host}`)) {
+      res.writeHead(403);
+      return res.end();
+    }
+    try {
+      const body = await readBody(req);
+      const id = new URL(req.url, "http://screen").searchParams.get("id");
+      if (id) {
+        res.writeHead(cast.answer(id, body) ? 204 : 404);
+        return res.end();
+      }
+      const { id: session, sdp } = await cast.offer();
+      // Browsers hide their address behind a .local name that a TV may not be
+      // able to look up. The TV already reached this one, so use it.
+      const host = String(req.headers.host).replace(/:\d+$/, "");
+      const named = /^\d+(\.\d+){3}$/.test(host) ? sdp.replace(/\b[0-9a-f-]{36}\.local\b/gi, host) : sdp;
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(JSON.stringify({ id: session, sdp: named }));
+    } catch (err) {
+      log(`[cast] couldn't start: ${err.message || err}`);
+      if (!res.headersSent) res.writeHead(503);
+      return res.end();
+    }
+  }
+
+  function takeStats(req, res) {
+    const query = new URL(req.url, "http://screen").searchParams;
+    const parts = [];
+    for (const key of ["fps", "size", "mbps", "dropped", "freezes", "lost", "sound", "kbps", "patched", "stretched", "note"]) {
+      const value = (query.get(key) || "").replace(/[^\w .:-]/g, "").slice(0, 80);
+      if (value) parts.push(`${key}=${value}`);
+    }
+    if (parts.length) log(`[cast] TV: ${parts.join(" ")}`);
+    res.writeHead(204);
+    res.end();
+  }
+
   function openStream(req, res) {
+    const query = new URL(req.url, "http://screen").searchParams;
+    res.isTv = query.has("tv");
+    res.isScene = query.has("scene") && isLoopback(req.socket.remoteAddress);
     if (viewers.size >= MAX_VIEWERS) {
       res.writeHead(503);
       return res.end();
@@ -177,17 +266,17 @@ function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log
     });
     res.socket.setNoDelay(true);
     viewers.add(res);
-    send(res, "hello", { app: "vizjam", computer: os.hostname().replace(/\.local$/i, "") });
+    send(res, "hello", { app: "vizjam", computer: os.hostname().replace(/\.local$/i, ""), build: buildId() });
     send(res, "track", shareTrack(getTrack()));
     if (look) send(res, "look", look);
     const keepAlive = setInterval(() => res.write(": ping\n\n"), 15000);
     req.on("close", () => {
       clearInterval(keepAlive);
       viewers.delete(res);
-      onViewersChange(viewers.size);
+      changed();
     });
-    onViewersChange(viewers.size);
-    log(`[screen] viewer connected from ${req.socket.remoteAddress}`);
+    changed();
+    if (!res.isScene) log(`[screen] viewer connected from ${req.socket.remoteAddress}`);
   }
 
   function handle(req, res) {
@@ -195,6 +284,7 @@ function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log
       res.writeHead(403);
       return res.end();
     }
+    if (req.method === "POST" && (req.url || "").split("?")[0] === "/v1/cast") return serveCast(req, res);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405);
       return res.end();
@@ -202,6 +292,7 @@ function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log
     const urlPath = (req.url || "/").split("?")[0];
     if (urlPath === "/v1/stream") return openStream(req, res);
     if (urlPath === "/v1/art") return serveArt(res);
+    if (urlPath === "/v1/stats") return takeStats(req, res);
     if (urlPath === "/index.html") {
       // The desktop page needs the desktop app; send viewers to the screen page.
       res.writeHead(302, { Location: "/" });
@@ -234,7 +325,7 @@ function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log
     stop() {
       for (const res of viewers) res.end();
       viewers.clear();
-      onViewersChange(0);
+      onViewersChange(0, 0);
       if (server) server.close();
       server = null;
       port = null;
@@ -245,10 +336,10 @@ function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log
         on: Boolean(server),
         port,
         addresses: server ? addresses.map((address) => `${address}:${port}`) : [],
-        viewers: viewers.size,
+        viewers: outside().length,
         // Which devices are watching (IPv4 without the "::ffff:" prefix), so
         // a TV VizJam opened can show as "Showing".
-        watchers: [...new Set([...viewers].map((res) => String(res.socket.remoteAddress || "").replace(/^::ffff:/, "")))],
+        watchers: [...new Set(outside().map((res) => String(res.socket.remoteAddress || "").replace(/^::ffff:/, "")))],
       };
     },
     track(track) {
@@ -259,7 +350,9 @@ function createScreenServer({ webRoot, getTrack, onViewersChange = () => {}, log
       broadcast("look", next);
     },
     feed(batch) {
-      broadcast("feed", batch);
+      // TVs watching the video don't need it.
+      const chunk = `event: feed\ndata: ${JSON.stringify(batch)}\n\n`;
+      for (const res of viewers) if (!res.isTv) res.write(chunk);
     },
     get watching() {
       return viewers.size > 0;

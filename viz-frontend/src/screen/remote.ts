@@ -11,7 +11,7 @@ import type { Bands, Song } from "../types";
 import type { NativeTrack } from "../native/bridge";
 import { toSong } from "../hooks/useNativeTrack";
 
-import { IS_SCREEN } from "./mode";
+import { IS_SCENE, IS_SCREEN } from "./mode";
 
 export { IS_SCREEN };
 
@@ -82,7 +82,7 @@ function onFeed(raw: string): void {
 
 export function connectRemote(): void {
   if (source || !IS_SCREEN) return;
-  source = new EventSource("/v1/stream");
+  source = new EventSource(IS_SCENE ? "/v1/stream?scene=1" : "/v1/stream");
   source.addEventListener("hello", (event) => {
     let computer = "";
     try {
@@ -194,7 +194,7 @@ export function useRemoteAudio(_capturePcm = false) {
       const next: Bands = {};
       for (let i = 0; i < BUCKET_COUNT; i++) next[`bucket${i + 1}`] = latest[i] || 0;
       setBands(next);
-    }, 250);
+    }, 2000); // only diagnostics read these here, and each one redraws the page
     return () => window.clearInterval(timer);
   }, []);
   return {

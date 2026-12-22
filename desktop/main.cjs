@@ -30,11 +30,13 @@ const {
   systemPreferences,
 } = require("electron");
 const fs = require("node:fs");
+const { execFile, execFileSync } = require("node:child_process");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const spotify = require("./spotify.cjs");
 const { createLink } = require("./link.cjs");
 const { createScreenServer } = require("./screen.cjs");
+const { createCast } = require("./cast.cjs");
 const { createTvs } = require("./tv.cjs");
 const updates = require("./updates.cjs");
 
@@ -95,7 +97,7 @@ function isNewerVersion(candidate, current) {
 
 // ---------- settings ----------
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-const defaults = { openWhenMusicStarts: true, bounds: null, skippedVersion: null, screenSharing: false, tvs: {} };
+const defaults = { openWhenMusicStarts: true, bounds: null, skippedVersion: null, screenSharing: false, tvs: {}, tvSound: false, mutedForTv: false };
 let settings = { ...defaults };
 function loadSettings() {
   try {
@@ -359,7 +361,7 @@ ipcMain.handle("link:active", () => Boolean(link?.active));
 let screenShare = null;
 let screenError = null;
 function screenStatus() {
-  return { ...(screenShare ? screenShare.status() : { on: false, addresses: [], viewers: 0 }), error: screenError };
+  return { ...(screenShare ? screenShare.status() : { on: false, addresses: [], viewers: 0 }), sound: Boolean(settings.tvSound), playing: Boolean(cast?.playing), error: screenError };
 }
 function sendScreenStatus() {
   if (win && !win.isDestroyed()) win.webContents.send("screen:status", screenStatus());
@@ -381,6 +383,48 @@ async function setScreenSharing(on) {
   return screenStatus();
 }
 ipcMain.on("screen:feed", (_event, batch) => screenShare?.feed(batch));
+// The TV gets the picture and the sound as live video (cast.cjs).
+let cast = null;
+ipcMain.on("cast:offer", (_event, id, sdp) => cast?.offered(String(id), typeof sdp === "string" ? sdp : null));
+ipcMain.on("cast:state", (_event, id, state) => cast?.state(String(id), String(state)));
+ipcMain.on("cast:key", (_event, key) => cast?.key(String(key)));
+ipcMain.handle("screen:sound", (_event, on) => {
+  settings.tvSound = Boolean(on);
+  saveSettings();
+  cast?.setSound(settings.tvSound);
+  muteForTv();
+  sendScreenStatus();
+  return screenStatus();
+});
+// While the TV plays the sound, mute this Mac so it isn't heard twice (VizJam
+// still hears it), and put it back afterwards. Elsewhere muting would silence
+// what VizJam hears too, so the computer keeps playing.
+let unmuteTimer = null;
+const UNMUTE = ["-e", "set volume output muted false"];
+function muteForTv() {
+  if (!IS_MAC) return;
+  clearTimeout(unmuteTimer);
+  const wanted = () => settings.tvSound && Boolean(cast?.playing);
+  if (!wanted()) {
+    // A short wait, so a Wi-Fi hiccup on the TV doesn't bring the Mac back in.
+    unmuteTimer = setTimeout(unmuteAfterTv, settings.tvSound ? 3000 : 0);
+    return;
+  }
+  if (settings.mutedForTv) return;
+  execFile("osascript", ["-e", "output muted of (get volume settings)"], (err, out) => {
+    // Already muted by hand, or an output with no mute: leave it alone.
+    if (err || String(out).trim() !== "false" || !wanted()) return;
+    settings.mutedForTv = true;
+    saveSettings();
+    execFile("osascript", ["-e", "set volume output muted true"], () => {});
+  });
+}
+function unmuteAfterTv() {
+  if (!settings.mutedForTv) return;
+  settings.mutedForTv = false;
+  saveSettings();
+  execFile("osascript", UNMUTE, () => {});
+}
 ipcMain.on("screen:look", (_event, look) => screenShare?.look(look));
 ipcMain.handle("screen:status", () => screenStatus());
 ipcMain.handle("screen:set", async (_event, on) => {
@@ -581,7 +625,6 @@ ipcMain.handle("permissions:open", (_event, which) => {
 // System Settings can show the switch on while this copy is still denied.
 // Resetting VizJam's own entry makes macOS ask again from scratch.
 ipcMain.handle("permissions:reset", () => {
-  const { execFileSync } = require("node:child_process");
   try {
     execFileSync("tccutil", ["reset", "ScreenCapture", "app.vizjam.desktop"], { timeout: 5000 });
   } catch (err) {
@@ -740,7 +783,16 @@ app.on("activate", () => showWindow()); // dock icon click
 app.on("before-quit", () => {
   quitting = true;
   link?.stop();
+  cast?.stop();
   screenShare?.stop();
+  clearTimeout(unmuteTimer);
+  if (settings.mutedForTv) {
+    settings.mutedForTv = false;
+    saveSettings();
+    try {
+      execFileSync("osascript", UNMUTE, { timeout: 2000 });
+    } catch {}
+  }
   if (IS_WIN) spotify.stopHelper?.();
 });
 
@@ -790,14 +842,30 @@ app.whenReady().then(() => {
   screenShare = createScreenServer({
     webRoot: WEB_ROOT,
     getTrack: () => lastTrack,
-    onViewersChange: (count) => {
+    onViewersChange: (count, tvCount) => {
+      cast?.watching(tvCount);
       if (win && !win.isDestroyed()) win.webContents.send("screen:watching", count > 0);
       sendScreenStatus();
       sendTvs();
       stopServerWhenIdle(count);
     },
+    cast: { offer: () => cast.offer(), answer: (id, sdp) => cast.answer(id, sdp) },
     log: (line) => console.log(line),
   });
+  cast = createCast({
+    getPage: () => win,
+    getSceneUrl: () => {
+      const { port } = screenShare.status();
+      return port ? `http://127.0.0.1:${port}/screen.html?scene=1` : null;
+    },
+    soundOn: () => settings.tvSound,
+    onPlaying: () => {
+      muteForTv();
+      sendScreenStatus();
+    },
+    log: (line) => console.log(line),
+  });
+  unmuteAfterTv(); // in case VizJam stopped unexpectedly while the TV was playing
   if (settings.screenSharing) setScreenSharing(true);
   tvs = createTvs({
     getPaired: () => settings.tvs || {},
